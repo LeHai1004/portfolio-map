@@ -220,10 +220,25 @@ export default function Layout() {
                 </Button>
               )}
               <Box
+                component={Link}
+                to="/profile"
+                aria-label="Mở trang hồ sơ"
                 sx={{
                   display: "flex",
                   alignItems: "center",
                   gap: { xs: 0.5, sm: 1 },
+                  minWidth: 0,
+                  color: "text.primary",
+                  textDecoration: "none",
+                  borderRadius: 1,
+                  "&:hover": {
+                    color: "primary.main",
+                  },
+                  "&:focus-visible": {
+                    outline: "2px solid",
+                    outlineColor: "primary.main",
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 <Avatar
