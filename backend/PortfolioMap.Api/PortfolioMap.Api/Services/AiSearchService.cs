@@ -40,14 +40,14 @@ public sealed class AiSearchService : IAiSearchService
         string query,
         CancellationToken cancellationToken = default)
     {
-        var apiKey = _configuration["AiSettings:ApiKey"];
+        var apiKey = _configuration["Gemini:ApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             _logger.LogWarning("AI search API key is not configured.");
             return CreateFallback(query);
         }
 
-        var model = _configuration["AiSettings:Model"];
+        var model = _configuration["Gemini:Model"];
         if (string.IsNullOrWhiteSpace(model))
         {
             model = "gemini-2.0-flash";
@@ -129,10 +129,10 @@ public sealed class AiSearchService : IAiSearchService
                 JsonOptions,
                 linkedSource.Token);
             var text = geminiResponse?.Candidates?
-                .SelectMany(candidate => candidate.Content?.Parts is { } parts
+                .SelectMany(candidate => candidate?.Content?.Parts is { Count: > 0 } parts
                     ? parts
                     : Enumerable.Empty<GeminiResponsePart>())
-                .Select(part => part.Text)
+                .Select(part => part?.Text)
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
             if (string.IsNullOrWhiteSpace(text))
