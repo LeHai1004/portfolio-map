@@ -60,6 +60,7 @@ export default function ProjectSearchBar({
     number | null
   >(null);
   const [aiQuery, setAiQuery] = useState("");
+  const [isAiSearchUnrecognized, setIsAiSearchUnrecognized] = useState(false);
   const [appliedFilters, setAppliedFilters] = useState<ProjectSearchFilters>({
     keyword: "",
     types: [],
@@ -78,11 +79,17 @@ export default function ProjectSearchBar({
         tagIds: result.tagIds,
         universityId: result.universityId,
       };
+      const hasFilters =
+        filters.keyword.trim() !== "" ||
+        filters.types.length > 0 ||
+        filters.tagIds.length > 0 ||
+        filters.universityId !== null;
       setKeyword(filters.keyword);
       setSelectedTypes(filters.types);
       setSelectedTagIds(filters.tagIds);
       setSelectedUniversityId(filters.universityId);
       setAppliedFilters(filters);
+      setIsAiSearchUnrecognized(!hasFilters);
       emitChange(filters);
       setIsFilterOpen(false);
     },
@@ -235,7 +242,10 @@ export default function ProjectSearchBar({
           label="Hỏi bằng câu tự nhiên"
           placeholder="Ví dụ: Tìm game dùng Unity ở Bách Khoa"
           value={aiQuery}
-          onChange={(event) => setAiQuery(event.target.value)}
+          onChange={(event) => {
+            setAiQuery(event.target.value);
+            setIsAiSearchUnrecognized(false);
+          }}
           slotProps={{ htmlInput: { maxLength: 300 } }}
         />
         <Button
@@ -255,6 +265,11 @@ export default function ProjectSearchBar({
       {aiSearchMutation.isPending && (
         <Alert severity="info" role="status" sx={{ mt: 1, pointerEvents: "auto" }}>
           Đang phân tích câu tìm kiếm...
+        </Alert>
+      )}
+      {isAiSearchUnrecognized && (
+        <Alert severity="info" sx={{ mt: 1, pointerEvents: "auto" }}>
+          Không hiểu được câu hỏi, hãy thử diễn đạt khác
         </Alert>
       )}
       {aiSearchErrorMessage && (
