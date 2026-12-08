@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
@@ -15,7 +15,7 @@ import {
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 import { Link as RouterLink, useParams } from "react-router-dom";
-import { removeSavedProject, saveProject } from "../../api/savedProjectsApi";
+import { getSavedProjects, removeSavedProject, saveProject } from "../../api/savedProjectsApi";
 import { getProjectById, type ProjectType } from "../../api/projectsApi";
 import ContactStudentDialog from "../company/ContactStudentDialog";
 import CommentSection from "../interaction/CommentSection";
@@ -120,16 +120,16 @@ function ProjectNotFound() {
 
 export default function ProjectDetailPage() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const { user, isLoading: authIsLoading } = useAuth();
+  const queryClient = useQueryClient();
   const theme = useTheme();
-  const [savedProjectId, setSavedProjectId] = useState<number | null>(null);
+  const [savedOverride, setSavedOverride] = useState<{ projectId: number; saved: boolean } | null>(null);
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [notice, setNotice] = useState<{
     message: string;
     severity: "success" | "error";
   } | null>(null);
   const projectId = Number(id);
-  const isSaved = savedProjectId === projectId;
   const hasValidId =
     id !== undefined &&
     /^\d+$/.test(id) &&
@@ -140,11 +140,18 @@ export default function ProjectDetailPage() {
     queryFn: () => getProjectById(projectId),
     enabled: hasValidId,
   });
+  const savedProjectsQuery = useQuery({
+    queryKey: ["saved-projects"],
+    queryFn: () => getSavedProjects(1, 50),
+    enabled: user?.role === "Company" || user?.role === "Student",
+  });
   const saveMutation = useMutation({
     mutationFn: (shouldSave: boolean) =>
       shouldSave ? saveProject(projectId) : removeSavedProject(projectId),
-    onSuccess: (_result, shouldSave) =>
-      setSavedProjectId(shouldSave ? projectId : null),
+    onSuccess: (_result, shouldSave) => {
+      setSavedOverride({ projectId, saved: shouldSave });
+      void queryClient.invalidateQueries({ queryKey: ["saved-projects"] });
+    },
     onError: () =>
       setNotice({
         message: "Không thể cập nhật trạng thái lưu dự án. Vui lòng thử lại.",
@@ -183,6 +190,13 @@ export default function ProjectDetailPage() {
   }
 
   const imageUrl = project.thumbnailUrl ?? project.images[0]?.imageUrl;
+  const isSaved = savedOverride?.projectId === projectId
+    ? savedOverride.saved
+    : savedProjectsQuery.isError
+      ? false
+      : savedProjectsQuery.data?.items.some((item) => item.project.id === projectId) ?? false;
+  const isProjectOwner = user?.id === project.owner.id;
+  const canSaveProject = (user?.role === "Company" || user?.role === "Student") && !isProjectOwner;
   const sectionSx = (index: number) => ({
     animation: "project-detail-section-enter 250ms ease-out both",
     animationDelay: `${index * 40}ms`,
@@ -406,56 +420,67 @@ export default function ProjectDetailPage() {
                 Xem demo
               </Button>
             )}
-            <Button
-              variant="outlined"
-              color="primary"
-              aria-pressed={isSaved}
-              disabled={saveMutation.isPending}
-              onClick={() => saveMutation.mutate(!isSaved)}
-              startIcon={
-                <DetailIcon
-                  name={isSaved ? "bookmarkFilled" : "bookmark"}
-                />
-              }
-              sx={{
-                transition: "transform 150ms ease",
-                "&:active": { transform: "scale(0.98)" },
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none",
-                  "&:active": { transform: "none" },
-                },
-              }}
-            >
-              {isSaved ? "Đã lưu" : "Lưu dự án"}
-            </Button>
-            <Button
-              variant="contained"
-              color="primary"
-              startIcon={<DetailIcon name="mail" />}
-              onClick={() => setContactDialogOpen(true)}
-              sx={{
-                transition: "transform 150ms ease",
-                "&:active": { transform: "scale(0.98)" },
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none",
-                  "&:active": { transform: "none" },
-                },
-              }}
-            >
-              Liên hệ sinh viên
-            </Button>
+            {canSaveProject && (
+              <Button
+                variant="outlined"
+                color="primary"
+                aria-pressed={isSaved}
+                disabled={saveMutation.isPending}
+                onClick={() => saveMutation.mutate(!isSaved)}
+                startIcon={<DetailIcon name={isSaved ? "bookmarkFilled" : "bookmark"} />}
+                sx={{
+                  transition: "transform 150ms ease",
+                  "&:active": { transform: "scale(0.98)" },
+                  "@media (prefers-reduced-motion: reduce)": {
+                    transition: "none",
+                    "&:active": { transform: "none" },
+                  },
+                }}
+              >
+                {isSaved ? "Đã lưu" : "Lưu dự án"}
+              </Button>
+            )}
+            {user?.role === "Company" && !isProjectOwner && (
+              <Button
+                variant="contained"
+                color="primary"
+                startIcon={<DetailIcon name="mail" />}
+                onClick={() => setContactDialogOpen(true)}
+                sx={{
+                  transition: "transform 150ms ease",
+                  "&:active": { transform: "scale(0.98)" },
+                  "@media (prefers-reduced-motion: reduce)": {
+                    transition: "none",
+                    "&:active": { transform: "none" },
+                  },
+                }}
+              >
+                Liên hệ sinh viên
+              </Button>
+            )}
+            {!user && !authIsLoading && (
+              <Alert
+                severity="info"
+                action={<Button component={RouterLink} to="/login" color="inherit" size="small">Đăng nhập</Button>}
+                sx={{ py: 0, alignItems: "center" }}
+              >
+                Đăng nhập tài khoản công ty để lưu và liên hệ sinh viên
+              </Alert>
+            )}
           </Box>
         </Stack>
       </Paper>
       <CommentSection projectId={project.id} />
-      <ContactStudentDialog
-        open={contactDialogOpen}
-        projectId={project.id}
-        onClose={() => setContactDialogOpen(false)}
-        onSent={() =>
-          setNotice({ message: "Đã gửi lời nhắn", severity: "success" })
-        }
-      />
+      {user?.role === "Company" && !isProjectOwner && (
+        <ContactStudentDialog
+          open={contactDialogOpen}
+          projectId={project.id}
+          onClose={() => setContactDialogOpen(false)}
+          onSent={() =>
+            setNotice({ message: "Đã gửi lời nhắn", severity: "success" })
+          }
+        />
+      )}
       {notice && (
         <Snackbar
           open

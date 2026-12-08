@@ -22,22 +22,30 @@ public sealed class SavedProjectsService : ISavedProjectsService
         var project = await _db.Projects
             .AsNoTracking()
             .Where(item => item.Id == projectId)
-            .Select(item => new { item.Status })
+            .Select(item => new { item.Status, item.OwnerId })
             .FirstOrDefaultAsync(ct);
-        if (project is null
-            || string.Equals(project.Status?.ToString(), "Hidden", StringComparison.OrdinalIgnoreCase))
+        if (project is null)
+        {
+            return SavedProjectResult.NotFound(
+                "Không tìm thấy dự án");
+        }
+        if (project.OwnerId == userId)
+        {
+            return SavedProjectResult.NotFound(
+                "Không thể lưu dự án của chính bạn");
+        }
+        if (string.Equals(project.Status?.ToString(), "Hidden", StringComparison.OrdinalIgnoreCase))
         {
             return SavedProjectResult.NotFound(
                 "Không tìm thấy dự án");
         }
 
-        var alreadySaved = await _db.SavedProjects
+        var existingSave = await _db.SavedProjects
             .AsNoTracking()
-            .AnyAsync(saved => saved.UserId == userId && saved.ProjectId == projectId, ct);
-        if (alreadySaved)
+            .FirstOrDefaultAsync(saved => saved.UserId == userId && saved.ProjectId == projectId, ct);
+        if (existingSave is not null)
         {
-            return SavedProjectResult.Conflict(
-                "Dự án này đã được lưu từ trước.");
+            return SavedProjectResult.Ok(existingSave.SavedAt);
         }
 
         var savedAt = DateTime.UtcNow;
@@ -80,29 +88,30 @@ public sealed class SavedProjectsService : ISavedProjectsService
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 50);
 
-        var query =
-            from saved in _db.SavedProjects.AsNoTracking()
-            join project in _db.Projects.AsNoTracking()
-                on saved.ProjectId equals project.Id
-            where saved.UserId == userId
-            select new SavedProjectDto(
-                new ProjectSummaryDto(
-                    project.Id,
-                    project.Title,
-                    ParseType(project.Type),
-                    project.ThumbnailUrl,
-                    project.Latitude,
-                    project.Longitude,
-                    project.CreatedAt),
-                saved.SavedAt);
-
+        var query = _db.SavedProjects
+            .AsNoTracking()
+            .Where(saved => saved.UserId == userId);
         var totalItems = await query.CountAsync(ct);
-        var items = await query
+        var savedItems = await query
             .OrderByDescending(item => item.SavedAt)
-            .ThenByDescending(item => item.Project.Id)
+            .ThenByDescending(item => item.ProjectId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .Include(item => item.Project)
             .ToListAsync(ct);
+        var items = savedItems
+            .Where(item => item.Project is not null)
+            .Select(item => new SavedProjectDto(
+                new ProjectSummaryDto(
+                    item.Project!.Id,
+                    item.Project.Title,
+                    ParseType(item.Project.Type),
+                    item.Project.ThumbnailUrl,
+                    item.Project.Latitude,
+                    item.Project.Longitude,
+                    item.Project.CreatedAt),
+                item.SavedAt))
+            .ToList();
 
         return new PagedResult<SavedProjectDto>(
             items,

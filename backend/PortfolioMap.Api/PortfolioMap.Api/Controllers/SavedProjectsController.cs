@@ -9,7 +9,7 @@ using PortfolioMap.Api.Services;
 namespace PortfolioMap.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "Company")]
+[Authorize(Roles = "Company,Student")]
 [Route("api/saved-projects")]
 public class SavedProjectsController : ControllerBase
 {
@@ -22,6 +22,7 @@ public class SavedProjectsController : ControllerBase
 
     [HttpPost("{projectId:int}")]
     [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -47,6 +48,7 @@ public class SavedProjectsController : ControllerBase
 
             return result.Status switch
             {
+                SavedProjectResultStatus.NotFound when result.Error?.Message == "Không thể lưu dự án của chính bạn" => BadRequest(error),
                 SavedProjectResultStatus.NotFound => NotFound(error),
                 SavedProjectResultStatus.Conflict => Conflict(error),
                 _ => StatusCode(StatusCodes.Status500InternalServerError, error)
