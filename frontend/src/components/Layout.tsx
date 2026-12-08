@@ -201,6 +201,16 @@ export default function Layout() {
                     variant="text"
                     color="inherit"
                     component={Link}
+                    to="/saved"
+                    aria-current={isActive("/saved") ? "page" : undefined}
+                    sx={menuButtonSx(isActive("/saved"))}
+                  >
+                    Đã lưu
+                  </Button>
+                  <Button
+                    variant="text"
+                    color="inherit"
+                    component={Link}
                     to="/inbox"
                     aria-current={isActive("/inbox") ? "page" : undefined}
                     sx={menuButtonSx(isActive("/inbox"))}
@@ -220,6 +230,30 @@ export default function Layout() {
                 >
                   Quản trị
                 </Button>
+              )}
+              {user.role.toLowerCase() === "company" && (
+                <>
+                  <Button
+                    variant="text"
+                    color="inherit"
+                    component={Link}
+                    to="/saved"
+                    aria-current={isActive("/saved") ? "page" : undefined}
+                    sx={menuButtonSx(isActive("/saved"))}
+                  >
+                    Đã lưu
+                  </Button>
+                  <Button
+                    variant="text"
+                    color="inherit"
+                    component={Link}
+                    to="/sent"
+                    aria-current={isActive("/sent") ? "page" : undefined}
+                    sx={menuButtonSx(isActive("/sent"))}
+                  >
+                    Thư đã gửi
+                  </Button>
+                </>
               )}
               <Button onClick={(event) => setAccountAnchor(event.currentTarget)} aria-haspopup="menu" aria-expanded={Boolean(accountAnchor)} sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, px: 1, color: "text.primary" }}>
                 <Avatar

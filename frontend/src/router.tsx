@@ -6,6 +6,8 @@ import ProjectDetailPage from "./features/projects/ProjectDetailPage";
 import MyProjectsPage from "./features/projects/MyProjectsPage";
 import CompanyProfilePage from "./features/company/CompanyProfilePage";
 import InboxPage from "./features/company/InboxPage";
+import SavedProjectsPage from "./features/company/SavedProjectsPage";
+import SentPage from "./features/company/SentPage";
 import AuthProvider from "./features/auth/AuthContext";
 import LoginPage from "./features/auth/LoginPage";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
@@ -65,6 +67,22 @@ export const router = createBrowserRouter([
             element: (
               <ProtectedRoute allowedRoles={["Student"]}>
                 <InboxPage />
+              </ProtectedRoute>
+            ),
+          },
+          {
+            path: "saved",
+            element: (
+              <ProtectedRoute allowedRoles={["Company", "Student"]}>
+                <SavedProjectsPage />
+              </ProtectedRoute>
+            ),
+          },
+          {
+            path: "sent",
+            element: (
+              <ProtectedRoute allowedRoles={["Company"]}>
+                <SentPage />
               </ProtectedRoute>
             ),
           },

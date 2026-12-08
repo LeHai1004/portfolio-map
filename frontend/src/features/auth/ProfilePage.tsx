@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Avatar,
@@ -11,6 +11,7 @@ import {
   InputAdornment,
   Paper,
   Skeleton,
+  Snackbar,
   Stack,
   SvgIcon,
   Tab,
@@ -23,6 +24,7 @@ import {
 import { alpha, useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, type RegisterOptions } from "react-hook-form";
+import { getCompanyById, updateCompanyProfile, type UpdateCompanyProfileRequest } from "../../api/companiesApi";
 import { useAuth } from "./authContextStore";
 import { getAuthApiError } from "./authApi";
 import {
@@ -263,6 +265,7 @@ function ProfileEditor({ profile, email }: { profile: UserProfile; email: string
         <Paper variant="outlined" sx={{ overflow: "hidden", borderRadius: 3 }}>
           <Tabs value={tab} onChange={(_, value: number) => setTab(value)} aria-label="Thiết lập hồ sơ" sx={{ px: { xs: 1, md: 2 }, borderBottom: 1, borderColor: "divider", "& .MuiTabs-indicator": { height: 3, borderRadius: 3 } }}>
             <Tab icon={<ProfileGlyph kind="person" />} iconPosition="start" label="Thông tin cá nhân" sx={{ textTransform: "none", minHeight: 56 }} />
+            {profile.role === "Company" && <Tab icon={<ProfileGlyph kind="briefcase" />} iconPosition="start" label="Hồ sơ công ty" sx={{ textTransform: "none", minHeight: 56 }} />}
             <Tab icon={<ProfileGlyph kind="lock" />} iconPosition="start" label="Bảo mật" sx={{ textTransform: "none", minHeight: 56 }} />
           </Tabs>
           <Box sx={{ p: { xs: 2, md: 3 } }}>
@@ -287,11 +290,92 @@ function ProfileEditor({ profile, email }: { profile: UserProfile; email: string
                   </Stack>
                 </Stack>
               </Box>
+            ) : profile.role === "Company" && tab === 1 ? (
+              <CompanyProfileEditor userId={profile.id} />
             ) : <PasswordEditor />}
           </Box>
         </Paper>
       </Box>
     </Stack>
+  );
+}
+
+type CompanyProfileFormValues = {
+  companyName: string;
+  website: string;
+  address: string;
+  description: string;
+};
+
+function CompanyProfileEditor({ userId }: { userId: string }) {
+  const queryClient = useQueryClient();
+  const [saved, setSaved] = useState(false);
+  const companyQuery = useQuery({
+    queryKey: ["company-profile", userId],
+    queryFn: () => getCompanyById(userId),
+  });
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<CompanyProfileFormValues>({
+    defaultValues: { companyName: "", website: "", address: "", description: "" },
+  });
+  const mutation = useMutation({
+    mutationFn: updateCompanyProfile,
+    onSuccess: (company) => {
+      queryClient.setQueryData(["company-profile", userId], company);
+      reset({ companyName: company.companyName, website: company.website ?? "", address: company.address ?? "", description: company.description ?? "" });
+      setSaved(true);
+    },
+  });
+
+  useEffect(() => {
+    if (!companyQuery.isSuccess) return;
+    const company = companyQuery.data;
+    reset({
+      companyName: company?.companyName ?? "",
+      website: company?.website ?? "",
+      address: company?.address ?? "",
+      description: company?.description ?? "",
+    });
+  }, [companyQuery.data, companyQuery.isSuccess, reset]);
+
+  const onSubmit = (values: CompanyProfileFormValues) => {
+    const request: UpdateCompanyProfileRequest = {
+      companyName: values.companyName.trim(),
+      website: values.website.trim() || null,
+      address: values.address.trim() || null,
+      description: values.description.trim() || null,
+      logoUrl: companyQuery.data?.logoUrl ?? null,
+    };
+    mutation.mutate(request);
+  };
+
+  if (companyQuery.isPending) {
+    return <Stack spacing={2}><Skeleton width="60%" height={40} /><Skeleton height={56} /><Skeleton height={56} /><Skeleton variant="rounded" height={120} /></Stack>;
+  }
+  if (companyQuery.isError) {
+    return <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => companyQuery.refetch()}>Thử lại</Button>}>Không thể tải hồ sơ công ty.</Alert>;
+  }
+
+  return (
+    <>
+      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <Stack spacing={2.5}>
+          {mutation.isError && <Alert severity="error">Không thể lưu hồ sơ công ty. Vui lòng kiểm tra thông tin và thử lại.</Alert>}
+          <TextField label="Tên công ty" required fullWidth {...register("companyName", { required: "Tên công ty là bắt buộc.", validate: (value) => Boolean(value.trim()) || "Tên công ty là bắt buộc.", maxLength: { value: 200, message: "Tên công ty tối đa 200 ký tự." } })} error={Boolean(errors.companyName)} helperText={errors.companyName?.message} />
+          <TextField label="Website" fullWidth {...register("website", { maxLength: { value: 300, message: "Website tối đa 300 ký tự." } })} error={Boolean(errors.website)} helperText={errors.website?.message} />
+          <TextField label="Địa chỉ" fullWidth {...register("address", { maxLength: { value: 300, message: "Địa chỉ tối đa 300 ký tự." } })} error={Boolean(errors.address)} helperText={errors.address?.message} />
+          <TextField label="Mô tả" fullWidth multiline minRows={4} {...register("description")} />
+          <Stack direction="row" sx={{ justifyContent: "flex-end" }}>
+            <Button type="submit" variant="contained" disabled={mutation.isPending} sx={{ minWidth: 160 }}>{mutation.isPending ? "Đang lưu..." : "Lưu hồ sơ công ty"}</Button>
+          </Stack>
+        </Stack>
+      </Box>
+      <Snackbar open={saved} autoHideDuration={4000} onClose={() => setSaved(false)} message="Đã lưu hồ sơ công ty" />
+    </>
   );
 }
 
