@@ -8,6 +8,7 @@ public class ProjectSearchQuery
     /// <summary>Web, Mobile, Game, AI, Other. Để kiểu string để trả đúng câu lỗi của hợp đồng.</summary>
     public string? Type { get; set; }
     public int? UniversityId { get; set; }
+    public string? OwnerId { get; set; }
     /// <summary>"newest" (mặc định) hoặc "views".</summary>
     public string? Sort { get; set; }
     public int Page { get; set; } = 1;

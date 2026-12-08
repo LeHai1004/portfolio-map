@@ -12,6 +12,7 @@ import ProtectedRoute from "./features/auth/ProtectedRoute";
 import RegisterPage from "./features/auth/RegisterPage";
 import ProfilePage from "./features/auth/ProfilePage";
 import AdminPage from "./features/admin/AdminPage";
+import PublicProfilePage from "./features/users/PublicProfilePage";
 
 export const router = createBrowserRouter([
   {
@@ -57,6 +58,7 @@ export const router = createBrowserRouter([
             ),
           },
           { path: "projects/:id", element: <ProjectDetailPage /> },
+          { path: "users/:id", element: <PublicProfilePage /> },
           { path: "companies/:id", element: <CompanyProfilePage /> },
           {
             path: "inbox",
