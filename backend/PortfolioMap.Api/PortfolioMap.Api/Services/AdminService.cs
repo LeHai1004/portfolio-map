@@ -30,28 +30,33 @@ public class AdminService : IAdminService
                 _db.Users,
                 project => project.OwnerId,
                 owner => owner.Id,
-                (project, owner) => new AdminProjectDto(
-                    project.Id,
-                    project.Title,
-                    project.Type == "Web"
-                        ? ProjectType.Web
-                        : project.Type == "Mobile"
-                            ? ProjectType.Mobile
-                            : project.Type == "Game"
-                                ? ProjectType.Game
-                                : project.Type == "AI"
-                                    ? ProjectType.AI
-                                    : ProjectType.Other,
-                    project.Status,
-                    project.OwnerId,
-                    owner.FullName,
-                    project.CreatedAt));
+                (project, owner) => new
+                {
+                    Project = project,
+                    OwnerName = owner.FullName
+                });
 
         var totalItems = await query.CountAsync(ct);
         var items = await query
-            .OrderByDescending(project => project.CreatedAt)
+            .OrderByDescending(item => item.Project.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .Select(item => new AdminProjectDto(
+                item.Project.Id,
+                item.Project.Title,
+                item.Project.Type == "Web"
+                    ? ProjectType.Web
+                    : item.Project.Type == "Mobile"
+                        ? ProjectType.Mobile
+                        : item.Project.Type == "Game"
+                            ? ProjectType.Game
+                            : item.Project.Type == "AI"
+                                ? ProjectType.AI
+                                : ProjectType.Other,
+                item.Project.Status,
+                item.Project.OwnerId,
+                item.OwnerName,
+                item.Project.CreatedAt))
             .ToListAsync(ct);
 
         return new PagedResult<AdminProjectDto>(items, page, pageSize, totalItems);
@@ -125,19 +130,24 @@ public class AdminService : IAdminService
                 on user.Id equals userRole.UserId
             join role in _db.Roles.AsNoTracking()
                 on userRole.RoleId equals role.Id
-            select new AdminUserDto(
-                user.Id,
-                user.Email ?? string.Empty,
-                user.FullName,
-                role.Name ?? string.Empty,
-                user.IsLocked,
-                user.CreatedAt);
+            select new
+            {
+                User = user,
+                RoleName = role.Name
+            };
 
         var totalItems = await query.CountAsync(ct);
         var items = await query
-            .OrderBy(user => user.CreatedAt)
+            .OrderByDescending(item => item.User.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .Select(item => new AdminUserDto(
+                item.User.Id,
+                item.User.Email ?? string.Empty,
+                item.User.FullName,
+                item.RoleName ?? string.Empty,
+                item.User.IsLocked,
+                item.User.CreatedAt))
             .ToListAsync(ct);
 
         return new PagedResult<AdminUserDto>(items, page, pageSize, totalItems);
