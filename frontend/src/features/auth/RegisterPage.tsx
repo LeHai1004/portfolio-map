@@ -8,6 +8,7 @@ import {
   Paper,
   TextField,
   Typography,
+  SvgIcon,
 } from "@mui/material";
 import { Link, useNavigate } from "react-router-dom";
 import { Controller, useForm } from "react-hook-form";
@@ -82,12 +83,16 @@ export default function RegisterPage() {
   };
 
   return (
-    <Box sx={{ maxWidth: 520, mx: "auto", p: 3 }}>
-      <Paper sx={{ p: { xs: 3, sm: 4 } }}>
-        <Typography variant="h4" component="h1" gutterBottom>
+    <Box sx={(theme) => ({ minHeight: "100%", display: "grid", placeItems: "center", px: 2, py: 4, background: `linear-gradient(135deg, ${theme.palette.primary.main}0D, ${theme.palette.secondary.main}0D)` })}>
+      <Paper sx={{ width: "100%", maxWidth: 480, p: { xs: 3, sm: 4 } }}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, mb: 2 }}>
+          <SvgIcon color="primary"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" /></SvgIcon>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Portfolio Map</Typography>
+        </Box>
+        <Typography variant="h5" component="h1" gutterBottom>
           Tạo tài khoản
         </Typography>
-        <Typography color="text.secondary" sx={{ mb: 3 }}>
+        <Typography sx={{ mb: 3, color: "text.secondary" }}>
           Tham gia cộng đồng Portfolio Map
         </Typography>
         <Box
@@ -172,7 +177,7 @@ export default function RegisterPage() {
             {isSubmitting ? "Đang đăng ký..." : "Đăng ký"}
           </Button>
         </Box>
-        <Typography sx={{ mt: 2 }} color="text.secondary">
+        <Typography sx={{ mt: 2, color: "text.secondary" }}>
           Đã có tài khoản?{" "}
           <MuiLink component={Link} to="/login">
             Đăng nhập

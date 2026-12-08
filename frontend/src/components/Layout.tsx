@@ -1,4 +1,5 @@
-import { AppBar, Avatar, Box, Button, SvgIcon, Toolbar, Typography } from "@mui/material";
+import { AppBar, Avatar, Box, Button, Menu, MenuItem, SvgIcon, Toolbar, Typography } from "@mui/material";
+import { useState } from "react";
 import { alpha, type Theme } from "@mui/material/styles";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../features/auth/authContextStore";
@@ -76,6 +77,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
+  const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
 
   const handleLogout = () => {
     logout();
@@ -219,13 +221,7 @@ export default function Layout() {
                   Quản trị
                 </Button>
               )}
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: { xs: 0.5, sm: 1 },
-                }}
-              >
+              <Button onClick={(event) => setAccountAnchor(event.currentTarget)} aria-haspopup="menu" aria-expanded={Boolean(accountAnchor)} sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, px: 1, color: "text.primary" }}>
                 <Avatar
                   sx={(theme) => ({
                     width: 28,
@@ -242,35 +238,20 @@ export default function Layout() {
                   variant="body2"
                   sx={{
                     display: { xs: "none", sm: "block" },
+                    maxWidth: 160,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
                     color: "text.primary",
                   }}
                 >
                   {user.fullName}
                 </Typography>
-              </Box>
-              <Button
-                variant="outlined"
-                color="inherit"
-                onClick={handleLogout}
-                sx={(theme) => ({
-                  minWidth: 0,
-                  px: { xs: 1, sm: 1.5 },
-                  fontSize: {
-                    xs:
-                      theme.typography.caption.fontSize ??
-                      theme.typography.fontSize,
-                    sm:
-                      theme.typography.button.fontSize ??
-                      theme.typography.fontSize,
-                  },
-                  borderColor: theme.palette.divider,
-                  "&:hover": {
-                    borderColor: theme.palette.primary.main,
-                  },
-                })}
-              >
-                Đăng xuất
               </Button>
+              <Menu anchorEl={accountAnchor} open={Boolean(accountAnchor)} onClose={() => setAccountAnchor(null)}>
+                <MenuItem component={Link} to="/profile" onClick={() => setAccountAnchor(null)}>Hồ sơ cá nhân</MenuItem>
+                <MenuItem onClick={handleLogout}>Đăng xuất</MenuItem>
+              </Menu>
             </>
           )}
         </Toolbar>
