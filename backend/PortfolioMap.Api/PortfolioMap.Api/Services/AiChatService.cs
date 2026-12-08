@@ -67,34 +67,54 @@ public sealed class AiChatService : IAiChatService
         }
 
         var keywords = ExtractKeywords(request.Message);
-        var candidates = await FindCandidatesAsync(keywords, cancellationToken);
-        var rankedProjects = candidates
+        var profile = await LoadPreferenceProfileAsync(
+            request.UserId,
+            request.UserRole,
+            cancellationToken);
+        var asksAboutOwnProjects = IsAskingAboutOwnProjects(request.Message);
+        var candidates = await FindCandidatesAsync(
+            keywords,
+            profile,
+            request.UserId,
+            asksAboutOwnProjects,
+            cancellationToken);
+        var recommendationPool = candidates
+            .Where(project => asksAboutOwnProjects || project.OwnerId != request.UserId)
             .Select(project => new
             {
                 Project = project,
-                MatchCount = CountMatches(project, keywords)
+                PreferenceScore = CountPreferenceMatches(project, profile),
+                KeywordScore = CountMatches(project, keywords)
             })
-            .OrderByDescending(item => item.MatchCount)
-            .ThenBy(item => item.Project.Id)
+            .OrderByDescending(item => item.PreferenceScore)
+            .ThenByDescending(item => item.KeywordScore)
+            .ThenByDescending(item => item.Project.Id)
             .Take(MaxProjects)
             .ToArray();
 
-        var projects = rankedProjects
-            .Select(item => new AiProjectDto(
-                item.Project.Id,
-                item.Project.Title,
-                Enum.Parse<ProjectType>(item.Project.Type, ignoreCase: true)))
-            .ToArray();
-
-        var projectLines = rankedProjects.Select(item =>
-            $"{item.Project.Id} | {item.Project.Title} | {item.Project.Type} | " +
-            $"{string.Join(", ", item.Project.Tags)} | {item.Project.Description ?? string.Empty}");
-        var projectContext = rankedProjects.Length == 0
-            ? "(Không có dự án phù hợp trong danh sách.)"
-            : string.Join(Environment.NewLine, projectLines);
+        var allowedRecommendations = recommendationPool
+            .Select(item => item.Project)
+            .ToDictionary(project => project.Id);
+        var projectContext = recommendationPool.Length == 0
+            ? "(Không có dự án ứng viên.)"
+            : string.Join(Environment.NewLine, recommendationPool.Select(item =>
+                $"{item.Project.Id} | {item.Project.Title} | {item.Project.Type} | " +
+                $"Tag: {string.Join(", ", item.Project.Tags)} | " +
+                $"Mô tả: {item.Project.Description ?? string.Empty}"));
+        var profileContext = BuildProfileContext(profile);
         var currentPrompt =
-            $"Tin nhắn của người dùng: {request.Message}{Environment.NewLine}{Environment.NewLine}" +
-            $"Danh sách dự án phù hợp (id | title | type | tags | mô tả ngắn):{Environment.NewLine}{projectContext}";
+            $"Tin nhắn người dùng: {request.Message}{Environment.NewLine}" +
+            $"Hồ sơ sở thích người dùng: {profileContext}{Environment.NewLine}" +
+            $"Đang hỏi về dự án của chính mình: {(asksAboutOwnProjects ? "có" : "không")}{Environment.NewLine}" +
+            $"Danh sách ứng viên được phép gợi ý (projectId | title | type | tags | mô tả):{Environment.NewLine}" +
+            $"{projectContext}{Environment.NewLine}{Environment.NewLine}" +
+            "Trả về đúng một JSON object theo schema: " +
+            "{\"reply\":\"câu trả lời\",\"recommendations\":[{\"projectId\":1,\"reason\":\"lý do\"}]}. " +
+            "reply phải là tiếng Việt tự nhiên dài 2–4 câu, không markdown, không dấu *, không ghi từ ID. " +
+            "Chỉ gợi ý tối đa 3 dự án có projectId trong danh sách ứng viên; mỗi reason là một câu ngắn giải thích độ phù hợp. " +
+            "Câu chào, hỏi chung hoặc không cần gợi ý thì trả recommendations là mảng rỗng. " +
+            "Không gợi ý dự án của chính người dùng, trừ khi họ đang hỏi về dự án của mình. " +
+            "Với câu hỏi về dự án của người dùng, hãy dùng danh sách dự án cá nhân trong hồ sơ để trả lời; không tự bịa dữ liệu.";
 
         var contents = (request.History ?? Array.Empty<AiHistoryItem?>())
             .Where(item =>
@@ -112,7 +132,7 @@ public sealed class AiChatService : IAiChatService
         var geminiRequest = new GeminiRequest(
             new GeminiSystemInstruction(new[] { new GeminiRequestPart(SystemInstruction) }),
             contents,
-            new GeminiGenerationConfig(1024));
+            new GeminiGenerationConfig(1024, "application/json"));
 
         try
         {
@@ -135,26 +155,60 @@ public sealed class AiChatService : IAiChatService
                 GeminiJsonOptions,
                 cancellationToken);
             var candidate = geminiResponse?.Candidates?.FirstOrDefault();
-            var reply = candidate?.Content?.Parts is { } parts
+            var rawReply = candidate?.Content?.Parts is { } parts
                 ? string.Join("\n", parts
                     .Select(part => part.Text)
                     .Where(text => !string.IsNullOrWhiteSpace(text)))
                 : null;
 
-            if (string.IsNullOrWhiteSpace(reply))
+            if (string.IsNullOrWhiteSpace(rawReply))
             {
                 _logger.LogWarning("Gemini response did not contain reply text.");
                 return CreateFallbackResponse();
             }
 
-            var finalReply = reply.Trim();
-            if (string.Equals(candidate?.FinishReason, "MAX_TOKENS", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(candidate?.FinishReason, "SAFETY", StringComparison.OrdinalIgnoreCase))
+            GeminiChatOutput? parsedOutput;
+            try
             {
-                finalReply = $"{finalReply}\n\nCâu trả lời có thể chưa đầy đủ.";
+                parsedOutput = JsonSerializer.Deserialize<GeminiChatOutput>(rawReply, GeminiJsonOptions);
+            }
+            catch (JsonException)
+            {
+                parsedOutput = null;
             }
 
-            return new AiChatResponse(finalReply, projects);
+            var reply = CleanModelText(parsedOutput?.Reply ?? rawReply);
+            if (string.IsNullOrWhiteSpace(reply))
+            {
+                return CreateFallbackResponse();
+            }
+
+            var isIncomplete = string.Equals(candidate?.FinishReason, "MAX_TOKENS", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate?.FinishReason, "SAFETY", StringComparison.OrdinalIgnoreCase);
+            if (isIncomplete && !reply.Contains("Câu trả lời có thể chưa đầy đủ.", StringComparison.OrdinalIgnoreCase))
+            {
+                reply = $"{reply}\n\nCâu trả lời có thể chưa đầy đủ.";
+            }
+
+            var recommendations = parsedOutput?.Recommendations is null
+                ? Array.Empty<AiProjectDto>()
+                : parsedOutput.Recommendations
+                    .Where(item => item is not null && allowedRecommendations.ContainsKey(item.ProjectId))
+                    .DistinctBy(item => item.ProjectId)
+                    .Take(3)
+                    .Select(item =>
+                    {
+                        var project = allowedRecommendations[item.ProjectId];
+                        return new AiProjectDto(
+                            project.Id,
+                            project.Title,
+                            ParseProjectType(project.Type),
+                            CleanModelText(item.Reason));
+                    })
+                    .Where(item => !string.IsNullOrWhiteSpace(item.Reason))
+                    .ToArray();
+
+            return new AiChatResponse(reply, recommendations);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -173,16 +227,79 @@ public sealed class AiChatService : IAiChatService
         }
     }
 
-    private async Task<IReadOnlyList<ProjectCandidate>> FindCandidatesAsync(
-        IReadOnlyList<string> keywords,
+    private async Task<PreferenceProfile> LoadPreferenceProfileAsync(
+        string? userId,
+        string? userRole,
         CancellationToken cancellationToken)
     {
-        if (keywords.Count == 0)
+        if (string.IsNullOrWhiteSpace(userId))
         {
-            return Array.Empty<ProjectCandidate>();
+            return PreferenceProfile.Empty;
         }
 
-        var predicate = BuildCandidatePredicate(keywords);
+        if (string.Equals(userRole, "Student", StringComparison.OrdinalIgnoreCase))
+        {
+            var rows = await _db.Projects
+                .AsNoTracking()
+                .Where(project => project.OwnerId == userId)
+                .Select(project => new
+                {
+                    project.Id,
+                    project.Title,
+                    project.Type,
+                    Tags = project.ProjectTags
+                        .Where(projectTag => projectTag.Tag != null)
+                        .Select(projectTag => projectTag.Tag!.Name)
+                        .ToList()
+                })
+                .ToListAsync(cancellationToken);
+            var ownProjects = rows
+                .Select(project => new PersonalProject(project.Id, project.Title, project.Type, project.Tags))
+                .ToArray();
+            return new PreferenceProfile(
+                "Student",
+                ownProjects.Select(project => project.Type).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                ownProjects.SelectMany(project => project.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                ownProjects);
+        }
+
+        if (string.Equals(userRole, "Company", StringComparison.OrdinalIgnoreCase))
+        {
+            var savedProjects = await _db.SavedProjects
+                .AsNoTracking()
+                .Where(saved => saved.UserId == userId)
+                .Select(saved => new
+                {
+                    Type = saved.Project!.Type,
+                    Tags = saved.Project!.ProjectTags
+                        .Where(projectTag => projectTag.Tag != null)
+                        .Select(projectTag => projectTag.Tag!.Name)
+                        .ToList()
+                })
+                .ToListAsync(cancellationToken);
+            return new PreferenceProfile(
+                "Company",
+                savedProjects.Select(project => project.Type).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                savedProjects.SelectMany(project => project.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Array.Empty<PersonalProject>());
+        }
+
+        return PreferenceProfile.Empty;
+    }
+
+    private async Task<IReadOnlyList<ProjectCandidate>> FindCandidatesAsync(
+        IReadOnlyList<string> keywords,
+        PreferenceProfile profile,
+        string? userId,
+        bool includeOwnProjects,
+        CancellationToken cancellationToken)
+    {
+        var predicate = BuildCandidatePredicate(
+            keywords,
+            profile.Types,
+            profile.Tags,
+            userId,
+            includeOwnProjects);
         var rows = await _db.Projects
             .AsNoTracking()
             .Where(project => project.Status == "Active")
@@ -193,6 +310,7 @@ public sealed class AiChatService : IAiChatService
             .Select(project => new
             {
                 project.Id,
+                project.OwnerId,
                 project.Title,
                 project.Type,
                 Description = project.Description == null
@@ -210,6 +328,7 @@ public sealed class AiChatService : IAiChatService
         return rows
             .Select(row => new ProjectCandidate(
                 row.Id,
+                row.OwnerId,
                 row.Title,
                 row.Type,
                 row.Description,
@@ -231,8 +350,70 @@ public sealed class AiChatService : IAiChatService
             (project.Description?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false) ||
             project.Tags.Any(tag => tag.Contains(keyword, StringComparison.OrdinalIgnoreCase)));
 
+    private static int CountPreferenceMatches(ProjectCandidate project, PreferenceProfile profile) =>
+        (profile.Types.Contains(project.Type, StringComparer.OrdinalIgnoreCase) ? 2 : 0) +
+        project.Tags.Count(tag => profile.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+
+    private static string BuildProfileContext(PreferenceProfile profile)
+    {
+        if (profile == PreferenceProfile.Empty ||
+            (profile.Types.Length == 0 && profile.Tags.Length == 0 && profile.OwnProjects.Length == 0))
+        {
+            return "không có hồ sơ sở thích cá nhân";
+        }
+
+        var parts = new List<string>();
+        if (profile.Types.Length > 0)
+        {
+            parts.Add($"Loại thường quan tâm: {string.Join(", ", profile.Types)}");
+        }
+        if (profile.Tags.Length > 0)
+        {
+            parts.Add($"Tag quan tâm: {string.Join(", ", profile.Tags)}");
+        }
+        if (profile.OwnProjects.Length > 0)
+        {
+            parts.Add("Dự án của sinh viên: " + string.Join("; ", profile.OwnProjects.Select(project =>
+                $"{project.Id} | {project.Title} | {project.Type} | tag: {string.Join(", ", project.Tags)}")));
+        }
+
+        return string.Join(". ", parts);
+    }
+
+    private static bool IsAskingAboutOwnProjects(string message)
+    {
+        var normalized = message.Normalize(NormalizationForm.FormC);
+        return normalized.Contains("của tôi", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("của mình", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("dự án tôi", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("dự án mình", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CleanModelText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var cleaned = Regex.Replace(text, @"(?m)^\s*(?:[-+]|\d+\.)\s+", "");
+        cleaned = Regex.Replace(cleaned, @"\bID\s*[:#]?\s*\d+\b", string.Empty, RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"\bID\b", string.Empty, RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"[*_`#>]", string.Empty);
+        return Regex.Replace(cleaned, @"\s+", " ").Trim();
+    }
+
+    private static ProjectType ParseProjectType(string type) =>
+        Enum.TryParse<ProjectType>(type, ignoreCase: true, out var projectType)
+            ? projectType
+            : ProjectType.Other;
+
     private static Expression<Func<Project, bool>> BuildCandidatePredicate(
-        IReadOnlyList<string> keywords)
+        IReadOnlyList<string> keywords,
+        IReadOnlyList<string> types,
+        IReadOnlyList<string> tags,
+        string? userId,
+        bool includeOwnProjects)
     {
         Expression<Func<Project, bool>>? predicate = null;
         foreach (var keyword in keywords)
@@ -243,6 +424,25 @@ public sealed class AiChatService : IAiChatService
                 project.ProjectTags.Any(projectTag =>
                     projectTag.Tag != null && projectTag.Tag.Name.Contains(keyword));
 
+            predicate = predicate is null ? term : Or(predicate, term);
+        }
+
+        foreach (var type in types)
+        {
+            Expression<Func<Project, bool>> term = project => project.Type == type;
+            predicate = predicate is null ? term : Or(predicate, term);
+        }
+
+        foreach (var tag in tags)
+        {
+            Expression<Func<Project, bool>> term = project =>
+                project.ProjectTags.Any(projectTag => projectTag.Tag != null && projectTag.Tag.Name == tag);
+            predicate = predicate is null ? term : Or(predicate, term);
+        }
+
+        if (includeOwnProjects && !string.IsNullOrWhiteSpace(userId))
+        {
+            Expression<Func<Project, bool>> term = project => project.OwnerId == userId;
             predicate = predicate is null ? term : Or(predicate, term);
         }
 
@@ -271,17 +471,55 @@ public sealed class AiChatService : IAiChatService
 
     private sealed record ProjectCandidate(
         int Id,
+        string OwnerId,
         string Title,
         string Type,
         string? Description,
         List<string> Tags);
+
+    private sealed record PersonalProject(int Id, string Title, string Type, List<string> Tags);
+
+    private sealed record PreferenceProfile(
+        string? Role,
+        string[] Types,
+        string[] Tags,
+        PersonalProject[] OwnProjects)
+    {
+        public static PreferenceProfile Empty { get; } = new(
+            null,
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            Array.Empty<PersonalProject>());
+    }
 
     private sealed record GeminiRequest(
         GeminiSystemInstruction SystemInstruction,
         IReadOnlyList<GeminiRequestContent> Contents,
         GeminiGenerationConfig GenerationConfig);
 
-    private sealed record GeminiGenerationConfig(int MaxOutputTokens);
+    private sealed record GeminiGenerationConfig(int MaxOutputTokens, string ResponseMimeType);
+
+    private sealed class GeminiChatOutput
+    {
+        public GeminiChatOutput()
+        {
+        }
+
+        public string? Reply { get; init; }
+
+        public List<GeminiRecommendationItem>? Recommendations { get; init; }
+    }
+
+    private sealed class GeminiRecommendationItem
+    {
+        public GeminiRecommendationItem()
+        {
+        }
+
+        public int ProjectId { get; init; }
+
+        public string Reason { get; init; } = string.Empty;
+    }
 
     private sealed record GeminiSystemInstruction(IReadOnlyList<GeminiRequestPart> Parts);
 

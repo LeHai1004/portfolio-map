@@ -24,7 +24,12 @@ export type AiChatRequest = {
 
 export type AiChatResponse = {
   reply: string;
-  projects: { id: number; title: string; type: string }[];
+  recommendations: {
+    projectId: number;
+    title: string;
+    type: string;
+    reason: string;
+  }[];
 };
 
 export async function searchWithAi(query: string): Promise<AiSearchResponse> {

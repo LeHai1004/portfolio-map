@@ -74,14 +74,22 @@ public class MapController : ControllerBase
 
         double south = minLat!.Value, north = maxLat!.Value, west = minLng!.Value, east = maxLng!.Value;
 
-        var pins = await _mapService.GetPinsAsync(
-            south,
-            north,
-            west,
-            east,
-            typeFilter,
-            tag,
-            cancellationToken);
+        IReadOnlyList<PinDto> pins;
+        try
+        {
+            pins = await _mapService.GetPinsAsync(
+                south,
+                north,
+                west,
+                east,
+                typeFilter,
+                tag,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
 
         return Ok(pins);
     }
