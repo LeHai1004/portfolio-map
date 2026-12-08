@@ -184,10 +184,19 @@ public class ProjectsService : IProjectsService
             .ToListAsync(ct);
         var thumbs = images.GroupBy(i => i.ProjectId).ToDictionary(g => g.Key, g => g.First().ImageUrl);
 
+        var commentCounts = ids.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.Comments.AsNoTracking()
+                .Where(comment => ids.Contains(comment.ProjectId) && comment.UserId != userId)
+                .GroupBy(comment => comment.ProjectId)
+                .Select(group => new { ProjectId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(item => item.ProjectId, item => item.Count, ct);
+
         var items = rows.Select(x => new ProjectSummaryDto(
             x.Id, x.Title, ParseType(x.Type),
             thumbs.TryGetValue(x.Id, out var url) ? url : null,
-            x.Latitude, x.Longitude, x.CreatedAt)).ToList();
+            x.Latitude, x.Longitude, x.CreatedAt,
+            commentCounts.GetValueOrDefault(x.Id))).ToList();
 
         return new PagedResult<ProjectSummaryDto>(items, page, pageSize, total);
     }

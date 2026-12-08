@@ -98,11 +98,18 @@ public class SavedProjectsController : ControllerBase
                 "Chưa đăng nhập hoặc token sai"));
         }
 
-        var result = await _savedProjects.GetAsync(
-            CurrentUserId,
-            page,
-            pageSize,
-            ct);
-        return Ok(result);
+        try
+        {
+            var result = await _savedProjects.GetAsync(
+                CurrentUserId,
+                page,
+                pageSize,
+                ct);
+            return Ok(result);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
     }
 }

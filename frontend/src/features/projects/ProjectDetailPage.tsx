@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Box,
@@ -14,9 +14,9 @@ import {
   Typography,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
-import { Link as RouterLink, useParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { getSavedProjects, removeSavedProject, saveProject } from "../../api/savedProjectsApi";
-import { getProjectById, type ProjectType } from "../../api/projectsApi";
+import { getMyProjects, getProjectById, markProjectCommentsSeen, type ProjectType } from "../../api/projectsApi";
 import ContactStudentDialog from "../company/ContactStudentDialog";
 import CommentSection from "../interaction/CommentSection";
 import LikeButton from "../interaction/LikeButton";
@@ -30,7 +30,8 @@ type IconName =
   | "external"
   | "bookmark"
   | "bookmarkFilled"
-  | "mail";
+  | "mail"
+  | "back";
 
 function DetailIcon({ name }: { name: IconName }) {
   const paths: Record<IconName, string> = {
@@ -50,6 +51,7 @@ function DetailIcon({ name }: { name: IconName }) {
       "M17 3H7a2 2 0 0 0-2 2v17l7-3 7 3V5a2 2 0 0 0-2-2Z",
     mail:
       "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 4-8 5-8-5V6l8 5 8-5v2Z",
+    back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z",
   };
 
   return (
@@ -120,6 +122,8 @@ function ProjectNotFound() {
 
 export default function ProjectDetailPage() {
   const { id } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user, isLoading: authIsLoading } = useAuth();
   const queryClient = useQueryClient();
   const theme = useTheme();
@@ -140,6 +144,11 @@ export default function ProjectDetailPage() {
     queryFn: () => getProjectById(projectId),
     enabled: hasValidId,
   });
+  const myProjectsQuery = useQuery({
+    queryKey: ["projects", "mine"],
+    queryFn: getMyProjects,
+    enabled: user?.role === "Student",
+  });
   const savedProjectsQuery = useQuery({
     queryKey: ["saved-projects"],
     queryFn: () => getSavedProjects(1, 50),
@@ -158,6 +167,23 @@ export default function ProjectDetailPage() {
         severity: "error",
       }),
   });
+
+  useEffect(() => {
+    const project = query.data;
+    if (
+      !project ||
+      !user?.id ||
+      user.role !== "Student" ||
+      project.owner.id !== user.id
+    ) {
+      return;
+    }
+
+    const mine = myProjectsQuery.data?.items.find((item) => item.id === project.id);
+    if (mine && markProjectCommentsSeen(user.id, project.id, mine.commentCount ?? 0)) {
+      void queryClient.invalidateQueries({ queryKey: ["projects", "mine"] });
+    }
+  }, [myProjectsQuery.data, query.data, queryClient, user?.id, user?.role]);
 
   if (!hasValidId) {
     return <ProjectNotFound />;
@@ -229,6 +255,22 @@ export default function ProjectDetailPage() {
           },
         }}
       >
+        <Box sx={{ px: { xs: 1, sm: 1.5 }, pt: { xs: 1, sm: 1.5 } }}>
+          <Button
+            variant="text"
+            startIcon={<DetailIcon name="back" />}
+            onClick={() => {
+              if (location.key === "default") {
+                navigate("/");
+              } else {
+                navigate(-1);
+              }
+            }}
+            aria-label="Quay lại"
+          >
+            Quay lại
+          </Button>
+        </Box>
         <Box
           className="project-detail-section"
           sx={{
