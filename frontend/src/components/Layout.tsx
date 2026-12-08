@@ -1,7 +1,9 @@
-import { AppBar, Avatar, Box, Button, Menu, MenuItem, SvgIcon, Toolbar, Typography } from "@mui/material";
-import { useState } from "react";
+import { AppBar, Avatar, Badge, Box, Button, Menu, MenuItem, SvgIcon, Toolbar, Typography } from "@mui/material";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { alpha, type Theme } from "@mui/material/styles";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { getInbox } from "../api/contactsApi";
 import { useAuth } from "../features/auth/authContextStore";
 
 const menuButtonSx = (active: boolean) => (theme: Theme) => ({
@@ -77,7 +79,36 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
+  const queryClient = useQueryClient();
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
+  const isStudent = user?.role.toLowerCase() === "student";
+  const inboxQuery = useQuery({
+    queryKey: ["contacts", "inbox"],
+    queryFn: getInbox,
+    enabled: isStudent,
+    refetchInterval: isStudent ? 60_000 : false,
+  });
+  const refreshInbox = inboxQuery.refetch;
+  const inboxIdentity = `${user?.id ?? "guest"}:${isStudent ? "student" : "other"}`;
+  const previousInboxIdentity = useRef(inboxIdentity);
+  const previousPathname = useRef(location.pathname);
+
+  useEffect(() => {
+    if (previousInboxIdentity.current === inboxIdentity) return;
+    previousInboxIdentity.current = inboxIdentity;
+    void queryClient.resetQueries({ queryKey: ["contacts", "inbox"], exact: true });
+  }, [inboxIdentity, queryClient]);
+
+  useEffect(() => {
+    if (previousPathname.current === location.pathname) return;
+    previousPathname.current = location.pathname;
+    if (isStudent) void refreshInbox();
+  }, [isStudent, location.pathname, refreshInbox]);
+
+  const isInboxForCurrentUser = previousInboxIdentity.current === inboxIdentity;
+  const unreadCount = isInboxForCurrentUser && inboxQuery.isSuccess
+    ? inboxQuery.data.filter((message) => !message.isRead).length
+    : 0;
 
   const handleLogout = () => {
     logout();
@@ -215,7 +246,22 @@ export default function Layout() {
                     aria-current={isActive("/inbox") ? "page" : undefined}
                     sx={menuButtonSx(isActive("/inbox"))}
                   >
-                    Hộp thư
+                    <Badge
+                      color="error"
+                      badgeContent={unreadCount}
+                      max={99}
+                      invisible={!isStudent || !isInboxForCurrentUser || !inboxQuery.isSuccess || unreadCount === 0}
+                      sx={(theme) => ({
+                        "& .MuiBadge-badge": {
+                          fontSize: theme.typography.caption.fontSize,
+                          minWidth: 18,
+                          height: 18,
+                          px: 0.5,
+                        },
+                      })}
+                    >
+                      Hộp thư
+                    </Badge>
                   </Button>
                 </>
               )}

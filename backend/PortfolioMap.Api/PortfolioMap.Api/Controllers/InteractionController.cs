@@ -62,9 +62,18 @@ public sealed class InteractionController : ControllerBase
         int id,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
-        CancellationToken ct = default) =>
-        Respond(await _interaction.GetCommentsAsync(
-            id, CurrentUserId, IsAdmin, page, pageSize, ct));
+        CancellationToken ct = default)
+    {
+        try
+        {
+            return Respond(await _interaction.GetCommentsAsync(
+                id, CurrentUserId, IsAdmin, page, pageSize, ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
+    }
 
     [HttpPost("projects/{id:int}/comments")]
     [Authorize]
