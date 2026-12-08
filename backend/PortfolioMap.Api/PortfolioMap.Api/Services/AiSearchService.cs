@@ -44,7 +44,7 @@ public sealed class AiSearchService : IAiSearchService
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             _logger.LogWarning("AI search API key is not configured.");
-            return CreateFallback(query);
+            return CreateFallback();
         }
 
         var model = _configuration["Gemini:Model"];
@@ -78,7 +78,9 @@ public sealed class AiSearchService : IAiSearchService
             "types chỉ được dùng các giá trị Web, Mobile, Game, AI, Other. " +
             "tagIds và universityId chỉ được chọn trong danh sách ID cung cấp. " +
             "Nếu không chắc chắn, để types=[], tagIds=[] và universityId=null. " +
-            "keyword là từ khóa ngắn phù hợp để tìm dự án; không vượt quá 300 ký tự.";
+            "keyword chỉ chứa danh từ quan trọng nêu trong câu hỏi, không giữ từ cảm thán hoặc từ đánh giá như 'hay', 'tốt', 'đẹp'. " +
+            "Nếu câu hỏi chỉ nêu loại dự án hoặc tag công nghệ thì keyword phải là chuỗi rỗng. " +
+            "Không tự thêm từ không có trong câu hỏi; keyword không vượt quá 300 ký tự.";
 
         var prompt =
             $"Câu hỏi người dùng: {query}{Environment.NewLine}{Environment.NewLine}" +
@@ -122,7 +124,7 @@ public sealed class AiSearchService : IAiSearchService
                 _logger.LogWarning(
                     "AI search provider returned HTTP status {StatusCode}.",
                     (int)response.StatusCode);
-                return CreateFallback(query);
+                return CreateFallback();
             }
 
             var geminiResponse = await response.Content.ReadFromJsonAsync<GeminiResponse>(
@@ -137,13 +139,13 @@ public sealed class AiSearchService : IAiSearchService
 
             if (string.IsNullOrWhiteSpace(text))
             {
-                return CreateFallback(query);
+                return CreateFallback();
             }
 
             var parsed = DeserializeFilter(text);
             if (parsed is null)
             {
-                return CreateFallback(query);
+                return CreateFallback();
             }
 
             var validTagIds = tags.Select(tag => tag.Id).ToHashSet();
@@ -171,11 +173,7 @@ public sealed class AiSearchService : IAiSearchService
                 ? parsed.UniversityId
                 : null;
 
-            var keyword = parsed.Keyword?.Trim();
-            if (string.IsNullOrWhiteSpace(keyword))
-            {
-                keyword = query;
-            }
+            var keyword = parsed.Keyword?.Trim() ?? string.Empty;
             if (keyword.Length > 300)
             {
                 keyword = keyword[..300];
@@ -187,7 +185,7 @@ public sealed class AiSearchService : IAiSearchService
             !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(exception, "AI search provider request timed out.");
-            return CreateFallback(query);
+            return CreateFallback();
         }
         catch (OperationCanceledException) when (
             cancellationToken.IsCancellationRequested)
@@ -197,12 +195,12 @@ public sealed class AiSearchService : IAiSearchService
         catch (HttpRequestException exception)
         {
             _logger.LogError(exception, "AI search provider request failed.");
-            return CreateFallback(query);
+            return CreateFallback();
         }
         catch (JsonException exception)
         {
             _logger.LogError(exception, "AI search provider returned invalid JSON.");
-            return CreateFallback(query);
+            return CreateFallback();
         }
     }
 
@@ -222,9 +220,9 @@ public sealed class AiSearchService : IAiSearchService
         return JsonSerializer.Deserialize<AiFilterJson>(json, JsonOptions);
     }
 
-    private static AiSearchResponse CreateFallback(string query) =>
+    private static AiSearchResponse CreateFallback() =>
         new(
-            query,
+            string.Empty,
             Array.Empty<ProjectType>(),
             Array.Empty<int>(),
             null);

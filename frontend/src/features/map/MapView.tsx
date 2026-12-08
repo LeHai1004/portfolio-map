@@ -37,6 +37,7 @@ import {
   searchProjects,
   type ProjectSearchFilters,
 } from "../../api/searchApi";
+import type { ProjectSummaryDto } from "../../api/projectsApi";
 import { getUniversities } from "../../api/universitiesApi";
 import { getTags } from "../../api/tagsApi";
 import ProjectQuickViewPanel from "./ProjectQuickViewPanel";
@@ -226,6 +227,18 @@ export default function MapView() {
     isMapInteractingRef.current = interacting;
     setIsMapInteracting(interacting);
   }, []);
+  const handleFlyToProject = useCallback((project: ProjectSummaryDto) => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const destination: [number, number] = [project.latitude, project.longitude];
+    const zoom = Math.max(map.getZoom(), 15);
+    if (prefersReducedMotion) {
+      map.setView(destination, zoom);
+    } else {
+      map.flyTo(destination, zoom, { duration: 1.2 });
+    }
+  }, [prefersReducedMotion]);
 
   const locateUser = () => {
     if (!navigator.geolocation) {
@@ -271,6 +284,7 @@ export default function MapView() {
         tags={tagsQuery.data ?? []}
         universities={universitiesQuery.data ?? []}
         onChange={setSearchFilters}
+        onFlyToProject={handleFlyToProject}
         disableAnimation={isMapInteracting}
       />
       <MapContainer

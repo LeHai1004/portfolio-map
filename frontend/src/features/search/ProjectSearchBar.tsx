@@ -1,36 +1,32 @@
-import { useState, type FormEvent } from "react";
-import { isAxiosError } from "axios";
-import { useMutation } from "@tanstack/react-query";
-import { searchWithAi } from "../../api/aiApi";
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
-  Fade,
   FormControl,
   InputAdornment,
   InputLabel,
   MenuItem,
   OutlinedInput,
   Paper,
+  Popover,
   Select,
-  Slide,
-  Stack,
   SvgIcon,
   TextField,
   Typography,
   useMediaQuery,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import type { ProjectType } from "../../api/projectsApi";
-import type { ProjectSearchFilters } from "../../api/searchApi";
+import { searchWithAi } from "../../api/aiApi";
+import type { ProjectType, ProjectSummaryDto } from "../../api/projectsApi";
+import { searchProjects, type ProjectSearchFilters } from "../../api/searchApi";
 import type { TagDto } from "../../api/tagsApi";
 import type { UniversityDto } from "../../api/universitiesApi";
 
 const projectTypes: ProjectType[] = ["Web", "Mobile", "Game", "AI", "Other"];
-const typeLabels: Record<(typeof projectTypes)[number], string> = {
+const typeLabels: Record<ProjectType, string> = {
   Web: "Web",
   Mobile: "Mobile",
   Game: "Game",
@@ -38,406 +34,363 @@ const typeLabels: Record<(typeof projectTypes)[number], string> = {
   Other: "Khác",
 };
 
+type SearchResult = {
+  filters: ProjectSearchFilters;
+  fromAi: boolean;
+  noResults: boolean;
+};
+
 export default function ProjectSearchBar({
   tags,
   universities,
   onChange,
+  onFlyToProject,
   disableAnimation,
 }: {
   tags: TagDto[];
   universities: UniversityDto[];
   onChange: (filters: ProjectSearchFilters) => void;
+  onFlyToProject: (project: ProjectSummaryDto) => void;
   disableAnimation: boolean;
 }) {
   const theme = useTheme();
-  const prefersReducedMotion = useMediaQuery(
-    "(prefers-reduced-motion: reduce)",
-  );
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [selectedTypes, setSelectedTypes] = useState<ProjectType[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
-  const [selectedUniversityId, setSelectedUniversityId] = useState<
-    number | null
-  >(null);
-  const [aiQuery, setAiQuery] = useState("");
-  const [isAiSearchUnrecognized, setIsAiSearchUnrecognized] = useState(false);
-  const [appliedFilters, setAppliedFilters] = useState<ProjectSearchFilters>({
-    keyword: "",
-    types: [],
-    tagIds: [],
-    universityId: null,
+  const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLButtonElement | null>(null);
+  const [showAiChips, setShowAiChips] = useState(false);
+  const [noResults, setNoResults] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const transition = disableAnimation || prefersReducedMotion ? "none" : "transform 160ms ease, opacity 160ms ease";
+
+  const filters = useMemo<ProjectSearchFilters>(() => ({
+    keyword: debouncedKeyword,
+    types: selectedTypes,
+    tagIds: selectedTagIds,
+    universityId: selectedUniversityId,
+  }), [debouncedKeyword, selectedTypes, selectedTagIds, selectedUniversityId]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedKeyword(keyword.trim().length >= 2 ? keyword.trim() : "");
+    }, keyword.trim().length >= 2 ? 300 : 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [keyword]);
+
+  useEffect(() => {
+    onChange(filters);
+  }, [filters, onChange]);
+
+  const suggestionsQuery = useQuery({
+    queryKey: ["smart-search-suggestions", filters],
+    queryFn: () => searchProjects(filters, 1),
+    enabled: debouncedKeyword.length >= 2,
+    staleTime: 15_000,
   });
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const transitionDuration =
-    disableAnimation || prefersReducedMotion ? 0 : 250;
-  const aiSearchMutation = useMutation({
-    mutationFn: searchWithAi,
-    onSuccess: (result) => {
-      const filters: ProjectSearchFilters = {
-        keyword: result.keyword,
-        types: result.types,
-        tagIds: result.tagIds,
-        universityId: result.universityId,
+
+  const aiSearchMutation = useMutation<SearchResult, Error, string>({
+    mutationFn: async (query) => {
+      const parsed = await searchWithAi(query);
+      const aiFilters: ProjectSearchFilters = {
+        keyword: parsed.keyword.trim(),
+        types: parsed.types,
+        tagIds: parsed.tagIds,
+        universityId: parsed.universityId,
       };
-      const hasFilters =
-        filters.keyword.trim() !== "" ||
-        filters.types.length > 0 ||
-        filters.tagIds.length > 0 ||
-        filters.universityId !== null;
-      setKeyword(filters.keyword);
-      setSelectedTypes(filters.types);
-      setSelectedTagIds(filters.tagIds);
-      setSelectedUniversityId(filters.universityId);
-      setAppliedFilters(filters);
-      setIsAiSearchUnrecognized(!hasFilters);
-      emitChange(filters);
-      setIsFilterOpen(false);
+      const aiResults = await searchProjects(aiFilters, 1);
+      if (aiResults.totalItems > 0) {
+        return { filters: aiFilters, fromAi: true, noResults: false };
+      }
+
+      const withoutKeyword = { ...aiFilters, keyword: "" };
+      const hasFacets = withoutKeyword.types.length > 0 ||
+        withoutKeyword.tagIds.length > 0 || withoutKeyword.universityId !== null;
+      if (hasFacets && (await searchProjects(withoutKeyword, 1)).totalItems > 0) {
+        return { filters: withoutKeyword, fromAi: true, noResults: false };
+      }
+
+      const keywordFallback: ProjectSearchFilters = {
+        keyword: query.trim(),
+        types: selectedTypes,
+        tagIds: selectedTagIds,
+        universityId: selectedUniversityId,
+      };
+      const fallbackResults = await searchProjects(keywordFallback, 1);
+      return {
+        filters: keywordFallback,
+        fromAi: false,
+        noResults: fallbackResults.totalItems === 0,
+      };
+    },
+    onSuccess: (result) => {
+      setKeyword(result.filters.keyword);
+      setDebouncedKeyword(result.filters.keyword);
+      setSelectedTypes(result.filters.types);
+      setSelectedTagIds(result.filters.tagIds);
+      setSelectedUniversityId(result.filters.universityId);
+      setShowAiChips(result.fromAi);
+      setNoResults(result.noResults);
+      setErrorMessage("");
+      setFilterAnchor(null);
+    },
+    onError: () => {
+      setErrorMessage("Không thể phân tích câu tìm kiếm. Vui lòng thử lại.");
+      setNoResults(false);
     },
   });
 
-  const emitChange = (filters: ProjectSearchFilters) => {
-    onChange(filters);
+  const updateKeyword = (value: string) => {
+    setKeyword(value);
+    setShowAiChips(false);
+    setNoResults(false);
+    setErrorMessage("");
+    if (value.trim().length < 2) setDebouncedKeyword("");
   };
 
-  const applyFilters = () => {
-    emitChange({
-      keyword: keyword.trim(),
-      types: selectedTypes,
-      tagIds: selectedTagIds,
-      universityId: selectedUniversityId,
-    });
-    setAppliedFilters({
-      keyword: keyword.trim(),
-      types: selectedTypes,
-      tagIds: selectedTagIds,
-      universityId: selectedUniversityId,
-    });
-    setIsFilterOpen(false);
+  const toggleType = (type: ProjectType) => {
+    setSelectedTypes((current) => current.includes(type)
+      ? current.filter((item) => item !== type)
+      : [...current, type]);
+    setShowAiChips(false);
+    setNoResults(false);
+  };
+
+  const updateTags = (value: number[] | string) => {
+    setSelectedTagIds(typeof value === "string" ? value.split(",").map(Number) : value);
+    setShowAiChips(false);
+    setNoResults(false);
+  };
+
+  const submitSearch = () => {
+    const query = keyword.trim();
+    if (!query || aiSearchMutation.isPending) return;
+    if (query.split(/\s+/).filter(Boolean).length >= 3) {
+      aiSearchMutation.mutate(query);
+    } else {
+      setDebouncedKeyword(query);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitSearch();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitSearch();
+    }
   };
 
   const clearFilters = () => {
     setKeyword("");
+    setDebouncedKeyword("");
     setSelectedTypes([]);
     setSelectedTagIds([]);
     setSelectedUniversityId(null);
-    setAppliedFilters({
-      keyword: "",
-      types: [],
-      tagIds: [],
-      universityId: null,
-    });
-    emitChange({
-      keyword: "",
-      types: [],
-      tagIds: [],
-      universityId: null,
-    });
-    setIsFilterOpen(false);
+    setShowAiChips(false);
+    setNoResults(false);
+    setErrorMessage("");
+    setFilterAnchor(null);
   };
 
-  const submitAiSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const query = aiQuery.trim();
-    if (!query || aiSearchMutation.isPending) {
-      return;
-    }
-
-    aiSearchMutation.mutate(query);
+  const removeAiType = (type: ProjectType) =>
+    setSelectedTypes((current) => current.filter((item) => item !== type));
+  const removeAiTag = (tagId: number) =>
+    setSelectedTagIds((current) => current.filter((item) => item !== tagId));
+  const removeAiKeyword = () => {
+    setKeyword("");
+    setDebouncedKeyword("");
   };
 
-  const aiSearchErrorMessage = (() => {
-    const error = aiSearchMutation.error;
-    if (!error) {
-      return "";
-    }
-    if (isAxiosError<{ message?: string }>(error)) {
-      return error.response?.data.message ?? "Không thể phân tích câu tìm kiếm.";
-    }
-    return "Không thể phân tích câu tìm kiếm.";
-  })();
-
-  const toggleType = (type: ProjectType) => {
-    setSelectedTypes((current) =>
-      current.includes(type)
-        ? current.filter((value) => value !== type)
-        : [...current, type],
-    );
-  };
+  const suggestions = suggestionsQuery.data?.items.slice(0, 6) ?? [];
+  const hasAnyFilter = Boolean(debouncedKeyword) || selectedTypes.length > 0 ||
+    selectedTagIds.length > 0 || selectedUniversityId !== null;
 
   return (
-    <Box
-      sx={{
-        position: "absolute",
-        top: 16,
-        left: "50%",
-        zIndex: theme.zIndex.appBar,
-        width: { xs: "calc(100% - 32px)", sm: "min(680px, calc(100% - 48px))" },
-        transform: "translateX(-50%)",
-        pointerEvents: "none",
-      }}
-    >
-      <Paper
-        elevation={4}
-        sx={{
-          display: "flex",
-          gap: 1,
-          p: 1,
-          borderRadius: 3,
-          pointerEvents: "auto",
-        }}
-      >
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Tìm dự án..."
-          value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              applyFilters();
-            }
-          }}
-          slotProps={{
-            htmlInput: { "aria-label": "Tìm dự án theo từ khóa" },
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SvgIcon sx={{ color: "action.active" }} aria-hidden="true">
-                    <path d="M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 14 15.5l.27.28v.79L20 22l2-2-6.5-6ZM10 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z" />
-                  </SvgIcon>
-                </InputAdornment>
-              ),
-            },
-          }}
-          sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
-        />
-        <Button
-          variant={isFilterOpen ? "contained" : "outlined"}
-          color="primary"
-          onClick={() => setIsFilterOpen((open) => !open)}
-          aria-expanded={isFilterOpen}
-          aria-controls="project-filter-panel"
-          sx={{ flexShrink: 0 }}
-        >
-          Bộ lọc
-        </Button>
-      </Paper>
-
+    <Box sx={{
+      position: "absolute",
+      top: { xs: 10, sm: 16 },
+      left: "50%",
+      zIndex: theme.zIndex.appBar,
+      width: { xs: "calc(100% - 20px)", sm: "min(680px, calc(100% - 40px))" },
+      transform: "translateX(-50%)",
+      pointerEvents: "none",
+    }}>
       <Paper
         component="form"
-        onSubmit={submitAiSearch}
-        elevation={4}
+        onSubmit={handleSubmit}
+        elevation={5}
         sx={{
-          display: "flex",
-          gap: 1,
-          mt: 1,
-          p: 1,
+          p: { xs: 1, sm: 1.25 },
           borderRadius: 3,
           pointerEvents: "auto",
+          backdropFilter: "blur(12px)",
+          bgcolor: "background.paper",
+          boxShadow: theme.shadows[6],
         }}
       >
         <TextField
           fullWidth
           size="small"
-          label="Hỏi bằng câu tự nhiên"
-          placeholder="Ví dụ: Tìm game dùng Unity ở Bách Khoa"
-          value={aiQuery}
-          onChange={(event) => {
-            setAiQuery(event.target.value);
-            setIsAiSearchUnrecognized(false);
+          value={keyword}
+          onChange={(event) => updateKeyword(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Tìm dự án, công nghệ, trường… hoặc hỏi bằng câu"
+          slotProps={{
+            htmlInput: { "aria-label": "Tìm dự án hoặc hỏi bằng câu" },
+            input: {
+              startAdornment: <InputAdornment position="start">
+                <SvgIcon sx={{ color: "primary.main" }} aria-hidden="true">
+                  <path d="M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 14 15.5l.27.28v.79L20 22l2-2-6.5-6ZM10 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z" />
+                </SvgIcon>
+              </InputAdornment>,
+              endAdornment: aiSearchMutation.isPending
+                ? <InputAdornment position="end"><CircularProgress size={17} aria-label="Đang tìm bằng AI" /></InputAdornment>
+                : undefined,
+            },
           }}
-          slotProps={{ htmlInput: { maxLength: 300 } }}
-        />
-        <Button
-          type="submit"
-          variant="contained"
-          disabled={!aiQuery.trim() || aiSearchMutation.isPending}
-          sx={{ flexShrink: 0 }}
-        >
-          {aiSearchMutation.isPending ? (
-            <CircularProgress size={20} color="inherit" aria-label="Đang tải" />
-          ) : (
-            "Hỏi AI"
-          )}
-        </Button>
-      </Paper>
-
-      {aiSearchMutation.isPending && (
-        <Alert severity="info" role="status" sx={{ mt: 1, pointerEvents: "auto" }}>
-          Đang phân tích câu tìm kiếm...
-        </Alert>
-      )}
-      {isAiSearchUnrecognized && (
-        <Alert severity="info" sx={{ mt: 1, pointerEvents: "auto" }}>
-          Không hiểu được câu hỏi, hãy thử diễn đạt khác
-        </Alert>
-      )}
-      {aiSearchErrorMessage && (
-        <Alert severity="error" sx={{ mt: 1, pointerEvents: "auto" }}>
-          {aiSearchErrorMessage}
-        </Alert>
-      )}
-
-      {(appliedFilters.keyword ||
-        appliedFilters.types.length > 0 ||
-        appliedFilters.tagIds.length > 0 ||
-        appliedFilters.universityId !== null) && (
-        <Box
-          aria-label="Bộ lọc đã áp dụng"
           sx={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 0.75,
-            mt: 1,
-            pointerEvents: "auto",
+            "& .MuiOutlinedInput-root": {
+              borderRadius: 2.5,
+              bgcolor: "background.paper",
+              transition,
+              "& fieldset": { borderColor: "divider" },
+              "&:hover fieldset": { borderColor: "primary.light" },
+            },
           }}
-        >
-          {appliedFilters.keyword && (
-            <Chip label={`Từ khóa: ${appliedFilters.keyword}`} size="small" />
-          )}
-          {appliedFilters.types.map((type) => (
-            <Chip
-              key={type}
-              label={`Loại: ${typeLabels[type]}`}
-              size="small"
-            />
-          ))}
-          {appliedFilters.tagIds.map((tagId) => {
-            const tag = tags.find((item) => item.id === tagId);
-            return tag ? (
-              <Chip key={tagId} label={`Tag: ${tag.name}`} size="small" />
-            ) : null;
-          })}
-          {appliedFilters.universityId !== null && (
-            <Chip
-              label={`Trường: ${
-                universities.find(
-                  (item) => item.id === appliedFilters.universityId,
-                )?.name ?? appliedFilters.universityId
-              }`}
-              size="small"
-            />
+        />
+
+        {debouncedKeyword.length >= 2 && suggestions.length > 0 && (
+          <Paper
+            elevation={3}
+            role="listbox"
+            aria-label="Gợi ý dự án"
+            sx={{ mt: 0.75, p: 0.5, maxHeight: 270, overflowY: "auto", borderRadius: 2 }}
+          >
+            {suggestions.map((project) => (
+              <Button
+                key={project.id}
+                fullWidth
+                role="option"
+                onClick={() => onFlyToProject(project)}
+                sx={{ justifyContent: "flex-start", textAlign: "left", color: "text.primary", py: 0.75 }}
+              >
+                <Typography variant="body2" noWrap>
+                  {project.title} · {typeLabels[project.type]}
+                </Typography>
+              </Button>
+            ))}
+          </Paper>
+        )}
+
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 1, overflow: "hidden" }}>
+          <Box sx={{ display: "flex", gap: 0.75, overflowX: "auto", flex: 1, py: 0.25, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+            {projectTypes.map((type) => {
+              const selected = selectedTypes.includes(type);
+              return (
+                <Chip
+                  key={type}
+                  label={typeLabels[type]}
+                  clickable
+                  color={selected ? "primary" : "default"}
+                  variant={selected ? "filled" : "outlined"}
+                  onClick={() => toggleType(type)}
+                  aria-pressed={selected}
+                  sx={{ flexShrink: 0, transition }}
+                />
+              );
+            })}
+          </Box>
+          <Button
+            size="small"
+            aria-label="Thêm lọc tag và trường"
+            aria-expanded={Boolean(filterAnchor)}
+            onClick={(event) => setFilterAnchor(event.currentTarget)}
+            sx={{ flexShrink: 0, minWidth: "auto", px: 1, whiteSpace: "nowrap" }}
+          >
+            Thêm lọc
+          </Button>
+          {hasAnyFilter && (
+            <Button size="small" onClick={clearFilters} sx={{ flexShrink: 0, minWidth: "auto", px: 0.5, whiteSpace: "nowrap" }}>
+              Xóa lọc
+            </Button>
           )}
         </Box>
-      )}
 
-      <Fade in={isFilterOpen} timeout={transitionDuration} unmountOnExit>
-        <Slide
-          in={isFilterOpen}
-          direction="down"
-          timeout={transitionDuration}
-          mountOnEnter
-          unmountOnExit
-        >
-          <Paper
-            id="project-filter-panel"
-            elevation={8}
-            sx={{
-              mt: 1,
-              p: { xs: 2, sm: 3 },
-              borderRadius: 2,
-              pointerEvents: "auto",
-              transformOrigin: "top center",
-              "@media (prefers-reduced-motion: reduce)": {
-                transition: "none",
-              },
-            }}
-          >
-            <Stack spacing={2.5}>
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                  Loại dự án
-                </Typography>
-                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                  {projectTypes.map((type) => {
-                    const selected = selectedTypes.includes(type);
-                    return (
-                      <Chip
-                        key={type}
-                        label={typeLabels[type]}
-                        clickable
-                        color={selected ? "primary" : "default"}
-                        variant={selected ? "filled" : "outlined"}
-                        onClick={() => toggleType(type)}
-                        aria-pressed={selected}
-                      />
-                    );
-                  })}
-                </Box>
-              </Box>
+        {showAiChips && (
+          <Box aria-label="Bộ lọc từ AI" sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.75 }}>
+            {debouncedKeyword && <Chip size="small" label={`Từ khóa: ${debouncedKeyword}`} onDelete={removeAiKeyword} />}
+            {selectedTypes.map((type) => <Chip key={type} size="small" label={typeLabels[type]} onDelete={() => removeAiType(type)} />)}
+            {selectedTagIds.map((id) => {
+              const tag = tags.find((item) => item.id === id);
+              return <Chip key={id} size="small" label={tag?.name ?? `Tag ${id}`} onDelete={() => removeAiTag(id)} />;
+            })}
+            {selectedUniversityId !== null && (
+              <Chip
+                size="small"
+                label={universities.find((item) => item.id === selectedUniversityId)?.name ?? "Trường"}
+                onDelete={() => setSelectedUniversityId(null)}
+              />
+            )}
+          </Box>
+        )}
 
-              <FormControl fullWidth size="small">
-                <InputLabel id="project-tags-label">Tag công nghệ</InputLabel>
-                <Select<number[]>
-                  labelId="project-tags-label"
-                  multiple
-                  value={selectedTagIds}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setSelectedTagIds(
-                      typeof value === "string"
-                        ? value.split(",").map(Number)
-                        : value,
-                    );
-                  }}
-                  input={<OutlinedInput label="Tag công nghệ" />}
-                  renderValue={(selected) =>
-                    tags
-                      .filter((tag) => selected.includes(tag.id))
-                      .map((tag) => tag.name)
-                      .join(", ")
-                  }
-                >
-                  {tags.map((tag) => (
-                    <MenuItem key={tag.id} value={tag.id}>
-                      {tag.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+        {errorMessage && <Typography role="status" variant="caption" color="error" sx={{ display: "block", mt: 0.5 }}>{errorMessage}</Typography>}
+        {noResults && (
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mt: 0.5 }}>
+            <Typography role="status" variant="caption" color="text.secondary">Không thấy dự án phù hợp</Typography>
+            <Button size="small" onClick={clearFilters}>Xóa tìm kiếm</Button>
+          </Box>
+        )}
+      </Paper>
 
-              <FormControl fullWidth size="small">
-                <InputLabel id="project-university-label">
-                  Trường đại học
-                </InputLabel>
-                <Select<number | "">
-                  labelId="project-university-label"
-                  value={selectedUniversityId ?? ""}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setSelectedUniversityId(value === "" ? null : Number(value));
-                  }}
-                  input={<OutlinedInput label="Trường đại học" />}
-                >
-                  <MenuItem value="">
-                    <em>Tất cả trường</em>
-                  </MenuItem>
-                  {universities.map((university) => (
-                    <MenuItem key={university.id} value={university.id}>
-                      {university.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  gap: 1,
-                }}
-              >
-                <Button variant="outlined" color="primary" onClick={clearFilters}>
-                  Xóa lọc
-                </Button>
-                <Button variant="contained" color="primary" onClick={applyFilters}>
-                  Áp dụng
-                </Button>
-              </Box>
-            </Stack>
-          </Paper>
-        </Slide>
-      </Fade>
+      <Popover
+        open={Boolean(filterAnchor)}
+        anchorEl={filterAnchor}
+        onClose={() => setFilterAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{ paper: { sx: { width: { xs: "calc(100vw - 32px)", sm: 340 }, p: 2, borderRadius: 2.5 } } }}
+      >
+        <Box sx={{ display: "grid", gap: 1.5 }}>
+          <FormControl fullWidth size="small">
+            <InputLabel id="smart-search-tags-label">Tag công nghệ</InputLabel>
+            <Select<number[]>
+              labelId="smart-search-tags-label"
+              multiple
+              value={selectedTagIds}
+              onChange={(event) => updateTags(event.target.value)}
+              input={<OutlinedInput label="Tag công nghệ" />}
+              renderValue={(selected) => tags.filter((tag) => selected.includes(tag.id)).map((tag) => tag.name).join(", ")}
+            >
+              {tags.map((tag) => <MenuItem key={tag.id} value={tag.id}>{tag.name}</MenuItem>)}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth size="small">
+            <InputLabel id="smart-search-university-label">Trường đại học</InputLabel>
+            <Select<number | "">
+              labelId="smart-search-university-label"
+              value={selectedUniversityId ?? ""}
+              label="Trường đại học"
+              onChange={(event) => {
+                const value = event.target.value;
+                setSelectedUniversityId(value === "" ? null : Number(value));
+                setShowAiChips(false);
+                setNoResults(false);
+              }}
+            >
+              <MenuItem value=""><em>Tất cả trường</em></MenuItem>
+              {universities.map((university) => <MenuItem key={university.id} value={university.id}>{university.name}</MenuItem>)}
+            </Select>
+          </FormControl>
+          {hasAnyFilter && <Button size="small" onClick={clearFilters} sx={{ justifySelf: "start" }}>Xóa lọc</Button>}
+        </Box>
+      </Popover>
     </Box>
   );
 }

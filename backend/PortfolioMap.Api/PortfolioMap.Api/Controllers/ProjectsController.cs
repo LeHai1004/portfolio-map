@@ -97,7 +97,14 @@ public class ProjectsController : ControllerBase
         [FromQuery] int page = 1, [FromQuery] int pageSize = 10, CancellationToken ct = default)
     {
         if (CurrentUserId is not { } userId) return Unauthorized(NoUser());
-        return Ok(await _projects.GetMineAsync(userId, page, pageSize, ct));
+        try
+        {
+            return Ok(await _projects.GetMineAsync(userId, page, pageSize, ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
     }
 
     /// <summary>Tải thêm ảnh (multipart/form-data, trường "file"). Quyền: Student, chủ dự án.</summary>
