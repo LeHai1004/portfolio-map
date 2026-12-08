@@ -75,6 +75,19 @@ builder.Services
         };
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var isActive = await JwtPrincipalValidator.IsActiveUserAsync(
+                    context.Principal,
+                    db,
+                    context.HttpContext.RequestAborted);
+
+                if (!isActive)
+                {
+                    context.Fail("Tài khoản không tồn tại hoặc đã bị khóa");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
