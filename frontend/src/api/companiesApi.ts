@@ -8,6 +8,7 @@ export type CompanyProfileDto = {
   address: string | null;
   description: string | null;
   logoUrl: string | null;
+  contactEmail: string | null;
 };
 
 export type UpdateCompanyProfileRequest = {

@@ -6,4 +6,5 @@ public record CompanyProfileDto(
     string? Website,
     string? Address,
     string? Description,
-    string? LogoUrl);
+    string? LogoUrl,
+    string? ContactEmail);

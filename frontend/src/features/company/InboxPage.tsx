@@ -9,13 +9,14 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Container,
   Divider,
   Fade,
-  IconButton,
   ListItemButton,
   Paper,
   Skeleton,
+  Snackbar,
   Stack,
   SvgIcon,
   ToggleButton,
@@ -23,6 +24,7 @@ import {
   Typography,
 } from "@mui/material";
 import { getInbox, markInboxMessageAsRead, type InboxMessageDto } from "../../api/contactsApi";
+import { getCompanyById } from "../../api/companiesApi";
 
 function MailGlyph({ sx }: { sx?: SxProps<Theme> }) {
   return <SvgIcon sx={sx}><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z" /></SvgIcon>;
@@ -37,7 +39,11 @@ function FolderGlyph() {
 }
 
 function CompanyProfileGlyph() {
-  return <SvgIcon><path d="M12 3 2 8v2h20V8L12 3ZM4 12h3v7H4v-7Zm6 0h4v7h-4v-7Zm7 0h3v7h-3v-7ZM2 21h20v-2H2v2Z" /></SvgIcon>;
+  return <SvgIcon><path d="M12 7V3H2v18h20V7H12ZM6 7h2v2H6V7Zm0 4h2v2H6v-2Zm0 4h2v2H6v-2Zm4-8h2v2h-2V7Zm0 4h2v2h-2v-2Zm0 4h2v2h-2v-2Zm8 4h-4v-4h4v4Z" /></SvgIcon>;
+}
+
+function ReplyGlyph() {
+  return <SvgIcon><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11Z" /></SvgIcon>;
 }
 
 function formatRelativeDate(value: string): string {
@@ -95,6 +101,8 @@ export default function InboxPage() {
   const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
   const [keptSelectedReadId, setKeptSelectedReadId] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [replyingToMessageId, setReplyingToMessageId] = useState<number | null>(null);
+  const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const readRequestIds = useRef(new Set<number>());
   const inboxQuery = useQuery({ queryKey: ["contacts", "inbox"], queryFn: getInbox });
   const messages = inboxQuery.data ?? [];
@@ -120,6 +128,25 @@ export default function InboxPage() {
     readRequestIds.current.add(messageId);
     markReadMutation.mutate(messageId);
   }, [markReadMutation.mutate]);
+
+  const replyByEmail = async (message: InboxMessageDto) => {
+    setReplyingToMessageId(message.id);
+    setReplyNotice(null);
+    try {
+      const company = await getCompanyById(message.fromCompany.id);
+      const contactEmail = company?.contactEmail?.trim();
+      if (!contactEmail) {
+        setReplyNotice("Công ty chưa có email liên hệ");
+        return;
+      }
+
+      window.location.href = `mailto:${contactEmail}?subject=${encodeURIComponent(`Re: ${message.subject}`)}`;
+    } catch {
+      setReplyNotice("Không thể lấy email liên hệ của công ty");
+    } finally {
+      setReplyingToMessageId(null);
+    }
+  };
 
   const unreadMessages = messages.filter((message) => !message.isRead);
   const visibleMessages = useMemo(
@@ -198,7 +225,7 @@ export default function InboxPage() {
           <Box sx={{ minWidth: 0, minHeight: { xs: 360, lg: 0 }, overflowY: { xs: "visible", lg: "auto" } }}>
             {selectedMessage ? (
               <Fade in key={selectedMessage.id} timeout={prefersReducedMotion ? 0 : 180}>
-                <Box sx={{ height: "100%" }}><MessageDetail message={selectedMessage} /></Box>
+                <Box sx={{ height: "100%" }}><MessageDetail message={selectedMessage} replying={replyingToMessageId === selectedMessage.id} onReply={() => void replyByEmail(selectedMessage)} /></Box>
               </Fade>
             ) : (
               <Stack spacing={1.5} sx={{ height: "100%", minHeight: 360, p: 3, color: "text.secondary", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
@@ -209,6 +236,7 @@ export default function InboxPage() {
             )}
           </Box>
         </Paper>
+        <Snackbar open={Boolean(replyNotice)} autoHideDuration={5000} onClose={() => setReplyNotice(null)} message={replyNotice} />
     </Container>
   );
 }
@@ -229,12 +257,11 @@ function InboxHeader({ unreadCount }: { unreadCount: number }) {
   </Box>;
 }
 
-function MessageDetail({ message }: { message: InboxMessageDto }) {
+function MessageDetail({ message, replying, onReply }: { message: InboxMessageDto; replying: boolean; onReply: () => void }) {
   const theme = useTheme();
   return <Stack sx={{ minHeight: "100%", height: "100%", p: { xs: 2.5, md: 3.5 } }}>
     <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start", justifyContent: "space-between" }}>
       <Typography variant="h5" component="h2" sx={{ fontWeight: 700, overflowWrap: "anywhere" }}>{message.subject}</Typography>
-      <IconButton component={RouterLink} to={`/companies/${encodeURIComponent(message.fromCompany.id)}`} aria-label="Xem hồ sơ công ty" color="primary" sx={{ flexShrink: 0, mt: -0.75 }}><CompanyProfileGlyph /></IconButton>
     </Stack>
     <Stack direction="row" spacing={1.5} sx={{ mt: 2, alignItems: "center" }}>
       <Avatar src={message.fromCompany.logoUrl ?? undefined} sx={{ width: 48, height: 48, bgcolor: alpha(theme.palette.primary.main, 0.12), color: "primary.main", fontWeight: 700 }}>{message.fromCompany.companyName.trim().charAt(0).toUpperCase() || "?"}</Avatar>
@@ -248,8 +275,14 @@ function MessageDetail({ message }: { message: InboxMessageDto }) {
     <Box sx={{ flex: 1, p: { xs: 2, md: 2.5 }, borderRadius: 3, bgcolor: alpha(theme.palette.text.primary, 0.035), overflowY: "auto" }}>
       <Typography variant="body1" sx={{ whiteSpace: "pre-wrap", lineHeight: 1.85, overflowWrap: "anywhere" }}>{message.content}</Typography>
     </Box>
-    <Stack direction="row" sx={{ pt: 2, justifyContent: "flex-end" }}>
-      <Typography variant="caption" sx={{ color: "text.secondary" }}>Liên hệ lại qua thông tin trên hồ sơ công ty</Typography>
+    <Stack spacing={1.25} sx={{ pt: 2 }}>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>Bạn có thể trả lời qua email hoặc xem hồ sơ công ty.</Typography>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <Button component={RouterLink} to={`/companies/${encodeURIComponent(message.fromCompany.id)}`} variant="contained" startIcon={<CompanyProfileGlyph />}>Xem hồ sơ công ty</Button>
+        <Button variant="outlined" startIcon={replying ? <CircularProgress size={16} /> : <ReplyGlyph />} disabled={replying} onClick={onReply}>
+          {replying ? "Đang tải..." : "Trả lời qua email"}
+        </Button>
+      </Stack>
     </Stack>
   </Stack>;
 }
