@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using PortfolioMap.Api.Dtos.Common;
 using PortfolioMap.Api.Dtos.Projects;
 using PortfolioMap.Api.Services;
@@ -44,8 +45,19 @@ public class ProjectsController : ControllerBase
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProjectDetailDto>> GetById(int id, CancellationToken ct)
     {
-        var result = await _projects.GetAsync(id, CurrentUserId, User.IsInRole("Admin"), ct);
-        return result.IsOk ? Ok(result.Value) : Fail(result);
+        try
+        {
+            var result = await _projects.GetAsync(id, CurrentUserId, User.IsInRole("Admin"), ct);
+            return result.IsOk ? Ok(result.Value) : Fail(result);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
+        catch (SqlException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
     }
 
     /// <summary>Sửa dự án, body giống POST. Quyền: chủ dự án.</summary>

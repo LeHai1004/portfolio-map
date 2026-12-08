@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { alpha, type Theme } from "@mui/material/styles";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { getInbox } from "../api/contactsApi";
+import { getMyProjects, getNewCommentCount, initializeSeenCommentCounts } from "../api/projectsApi";
 import { useAuth } from "../features/auth/authContextStore";
 
 const menuButtonSx = (active: boolean) => (theme: Theme) => ({
@@ -88,6 +89,12 @@ export default function Layout() {
     enabled: isStudent,
     refetchInterval: isStudent ? 60_000 : false,
   });
+  const myProjectsQuery = useQuery({
+    queryKey: ["projects", "mine"],
+    queryFn: getMyProjects,
+    enabled: isStudent,
+    refetchInterval: isStudent ? 60_000 : false,
+  });
   const refreshInbox = inboxQuery.refetch;
   const inboxIdentity = `${user?.id ?? "guest"}:${isStudent ? "student" : "other"}`;
   const previousInboxIdentity = useRef(inboxIdentity);
@@ -97,7 +104,14 @@ export default function Layout() {
     if (previousInboxIdentity.current === inboxIdentity) return;
     previousInboxIdentity.current = inboxIdentity;
     void queryClient.resetQueries({ queryKey: ["contacts", "inbox"], exact: true });
+    void queryClient.resetQueries({ queryKey: ["projects", "mine"], exact: true });
   }, [inboxIdentity, queryClient]);
+
+  useEffect(() => {
+    if (isStudent && user?.id && myProjectsQuery.data) {
+      initializeSeenCommentCounts(user.id, myProjectsQuery.data.items);
+    }
+  }, [isStudent, myProjectsQuery.data, user?.id]);
 
   useEffect(() => {
     if (previousPathname.current === location.pathname) return;
@@ -109,6 +123,16 @@ export default function Layout() {
   const unreadCount = isInboxForCurrentUser && inboxQuery.isSuccess
     ? inboxQuery.data.filter((message) => !message.isRead).length
     : 0;
+  const newCommentCount =
+    isInboxForCurrentUser &&
+    isStudent &&
+    user?.id &&
+    myProjectsQuery.isSuccess
+      ? myProjectsQuery.data.items.reduce(
+          (total, project) => total + getNewCommentCount(user.id, project),
+          0,
+        )
+      : 0;
 
   const handleLogout = () => {
     logout();
@@ -226,7 +250,22 @@ export default function Layout() {
                     aria-current={isActive("/my-projects") ? "page" : undefined}
                     sx={menuButtonSx(isActive("/my-projects"))}
                   >
-                    Dự án của tôi
+                    <Badge
+                      color="error"
+                      badgeContent={newCommentCount}
+                      max={99}
+                      invisible={!isStudent || !myProjectsQuery.isSuccess || newCommentCount === 0}
+                      sx={(theme) => ({
+                        "& .MuiBadge-badge": {
+                          fontSize: theme.typography.caption.fontSize,
+                          minWidth: 18,
+                          height: 18,
+                          px: 0.5,
+                        },
+                      })}
+                    >
+                      Dự án của tôi
+                    </Badge>
                   </Button>
                   <Button
                     variant="text"

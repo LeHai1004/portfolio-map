@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { alpha, useTheme } from "@mui/material/styles";
 import {
@@ -25,8 +25,9 @@ import {
   Typography,
 } from "@mui/material";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
-import { deleteProject, getMyProjects, type ProjectSummaryDto } from "../../api/projectsApi";
+import { deleteProject, getMyProjects, getNewCommentCount, initializeSeenCommentCounts, type ProjectSummaryDto } from "../../api/projectsApi";
 import { toAbsoluteUrl } from "../../api/toAbsoluteUrl";
+import { useAuth } from "../auth/authContextStore";
 
 function AddIcon() {
   return <SvgIcon><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z" /></SvgIcon>;
@@ -57,11 +58,13 @@ function ProjectGlyph({ kind }: { kind: ProjectSummaryDto["type"] }) {
 
 function ProjectCard({
   project,
+  newCommentCount,
   onView,
   onEdit,
   onDelete,
 }: {
   project: ProjectSummaryDto;
+  newCommentCount: number;
   onView: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -125,6 +128,7 @@ function ProjectCard({
       <CardContent sx={{ p: 2.5, flexGrow: 1 }}>
         <Stack spacing={1}>
           <Typography variant="h6" component="h2" sx={{ fontWeight: 600, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }}>{project.title}</Typography>
+          {newCommentCount > 0 && <Chip size="small" color="primary" label={`${newCommentCount} bình luận mới`} sx={{ height: 22, alignSelf: "flex-start", fontWeight: 600 }} />}
           <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
             <SvgIcon sx={{ fontSize: 16, color: "text.secondary" }}><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14z" /></SvgIcon>
             <Typography variant="body2" sx={{ color: "text.secondary" }}>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" }).format(new Date(project.createdAt))}</Typography>
@@ -150,9 +154,16 @@ export default function MyProjectsPage() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [projectToDelete, setProjectToDelete] = useState<ProjectSummaryDto | null>(null);
   const navigationState = location.state as { projectUpdated?: boolean } | null;
   const query = useQuery({ queryKey: ["projects", "mine"], queryFn: getMyProjects });
+
+  useEffect(() => {
+    if (user?.id && query.data) {
+      initializeSeenCommentCounts(user.id, query.data.items);
+    }
+  }, [query.data, user?.id]);
   const deleteMutation = useMutation({
     mutationFn: deleteProject,
     onSuccess: async () => {
@@ -185,7 +196,7 @@ export default function MyProjectsPage() {
           <Card variant="outlined"><CardContent sx={{ py: 7, textAlign: "center" }}><Avatar sx={{ width: 64, height: 64, mx: "auto", mb: 2, bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1), color: "primary.main" }}><SvgIcon><path d="M10 4H2v16h20V6H12z" /></SvgIcon></Avatar><Typography variant="h6">Bạn chưa có dự án nào</Typography><Typography variant="body2" sx={{ mt: 0.75, mb: 2.5, color: "text.secondary" }}>Thả ghim dự án đầu tiên để chia sẻ với cộng đồng.</Typography><Button component={RouterLink} to="/projects/new" variant="contained">Thả ghim dự án</Button></CardContent></Card>
         ) : (
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" }, gap: 3 }}>
-            {query.data.items.map((project) => <ProjectCard key={project.id} project={project} onView={() => navigate(`/projects/${project.id}`)} onEdit={() => navigate(`/projects/${project.id}/edit`)} onDelete={() => { deleteMutation.reset(); setProjectToDelete(project); }} />)}
+            {query.data.items.map((project) => <ProjectCard key={project.id} project={project} newCommentCount={user?.id ? getNewCommentCount(user.id, project) : 0} onView={() => navigate(`/projects/${project.id}`)} onEdit={() => navigate(`/projects/${project.id}/edit`)} onDelete={() => { deleteMutation.reset(); setProjectToDelete(project); }} />)}
           </Box>
         )}
       </Stack>

@@ -7,4 +7,5 @@ public record ProjectSummaryDto(
     string? ThumbnailUrl,
     double Latitude,
     double Longitude,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? CommentCount = null);
