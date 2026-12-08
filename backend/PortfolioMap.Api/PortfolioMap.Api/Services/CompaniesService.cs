@@ -16,11 +16,12 @@ public sealed class CompaniesService : ICompaniesService
     {
         var profile = await _db.CompanyProfiles
             .AsNoTracking()
+            .Include(item => item.User)
             .SingleOrDefaultAsync(item => item.UserId == userId, ct);
 
         return profile is null
             ? CompanyResult.NotFound("Không tìm thấy hồ sơ công ty")
-            : CompanyResult.Ok(ToDto(profile));
+            : CompanyResult.Ok(ToDto(profile, profile.User?.Email));
     }
 
     public async Task<CompanyResult> UpsertAsync(
@@ -50,10 +51,12 @@ public sealed class CompaniesService : ICompaniesService
             return CompanyResult.Invalid(
                 new ApiErrorResponse("Dữ liệu đầu vào không hợp lệ", errors));
 
-        var userExists = await _db.Users
+        var user = await _db.Users
             .AsNoTracking()
-            .AnyAsync(user => user.Id == userId, ct);
-        if (!userExists)
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.Email })
+            .SingleOrDefaultAsync(ct);
+        if (user is null)
             return CompanyResult.NotFound("Không tìm thấy người dùng");
 
         var profile = await _db.CompanyProfiles
@@ -71,15 +74,16 @@ public sealed class CompaniesService : ICompaniesService
         profile.LogoUrl = logoUrl;
 
         await _db.SaveChangesAsync(ct);
-        return CompanyResult.Ok(ToDto(profile));
+        return CompanyResult.Ok(ToDto(profile, user.Email));
     }
 
-    private static CompanyProfileDto ToDto(CompanyProfile profile) =>
+    private static CompanyProfileDto ToDto(CompanyProfile profile, string? contactEmail) =>
         new(
             profile.UserId,
             profile.CompanyName,
             profile.Website,
             profile.Address,
             profile.Description,
-            profile.LogoUrl);
+            profile.LogoUrl,
+            contactEmail);
 }
