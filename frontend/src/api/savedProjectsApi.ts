@@ -10,6 +10,15 @@ export type SavedProjectDto = {
   savedAt: string;
 };
 
+export async function getSavedProjectStatus(
+  projectId: number,
+): Promise<{ isSaved: boolean }> {
+  const response = await api.get<{ isSaved: boolean }>(
+    `/api/saved-projects/${projectId}`,
+  );
+  return response.data;
+}
+
 export async function saveProject(projectId: number): Promise<void> {
   await api.post(`/api/saved-projects/${projectId}`);
 }

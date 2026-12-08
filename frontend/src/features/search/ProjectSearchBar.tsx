@@ -41,11 +41,13 @@ const typeLabels: Record<(typeof projectTypes)[number], string> = {
 export default function ProjectSearchBar({
   tags,
   universities,
+  initialFilters,
   onChange,
   disableAnimation,
 }: {
   tags: TagDto[];
   universities: UniversityDto[];
+  initialFilters: ProjectSearchFilters;
   onChange: (filters: ProjectSearchFilters) => void;
   disableAnimation: boolean;
 }) {
@@ -53,20 +55,20 @@ export default function ProjectSearchBar({
   const prefersReducedMotion = useMediaQuery(
     "(prefers-reduced-motion: reduce)",
   );
-  const [keyword, setKeyword] = useState("");
-  const [selectedTypes, setSelectedTypes] = useState<ProjectType[]>([]);
-  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [keyword, setKeyword] = useState(initialFilters.keyword);
+  const [selectedTypes, setSelectedTypes] = useState<ProjectType[]>(
+    initialFilters.types,
+  );
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>(
+    initialFilters.tagIds,
+  );
   const [selectedUniversityId, setSelectedUniversityId] = useState<
     number | null
-  >(null);
+  >(initialFilters.universityId);
   const [aiQuery, setAiQuery] = useState("");
   const [isAiSearchUnrecognized, setIsAiSearchUnrecognized] = useState(false);
-  const [appliedFilters, setAppliedFilters] = useState<ProjectSearchFilters>({
-    keyword: "",
-    types: [],
-    tagIds: [],
-    universityId: null,
-  });
+  const [appliedFilters, setAppliedFilters] =
+    useState<ProjectSearchFilters>(initialFilters);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const transitionDuration =
     disableAnimation || prefersReducedMotion ? 0 : 250;

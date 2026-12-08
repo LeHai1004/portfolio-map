@@ -39,6 +39,11 @@ public interface ISavedProjectsService
         int projectId,
         CancellationToken ct = default);
 
+    Task<bool> IsSavedAsync(
+        string userId,
+        int projectId,
+        CancellationToken ct = default);
+
     Task<PagedResult<SavedProjectDto>> GetAsync(
         string userId,
         int page,

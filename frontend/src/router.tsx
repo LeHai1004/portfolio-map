@@ -1,34 +1,57 @@
+import { Suspense, type ReactNode } from "react";
+import { Box, CircularProgress } from "@mui/material";
 import { createBrowserRouter } from "react-router-dom";
 import Layout from "./components/Layout";
-import HomePage from "./pages/HomePage";
-import ProjectFormPage from "./features/projects/ProjectFormPage";
-import ProjectDetailPage from "./features/projects/ProjectDetailPage";
-import MyProjectsPage from "./features/projects/MyProjectsPage";
-import CompanyProfilePage from "./features/company/CompanyProfilePage";
-import InboxPage from "./features/company/InboxPage";
 import AuthProvider from "./features/auth/AuthContext";
-import LoginPage from "./features/auth/LoginPage";
 import ProtectedRoute from "./features/auth/ProtectedRoute";
-import RegisterPage from "./features/auth/RegisterPage";
-import ProfilePage from "./features/auth/ProfilePage";
-import AdminPage from "./features/admin/AdminPage";
+import {
+  AdminPage,
+  CompanyDashboardPage,
+  CompanyProfilePage,
+  HomePage,
+  InboxPage,
+  LoginPage,
+  MyProjectsPage,
+  ProfilePage,
+  ProjectDetailPage,
+  ProjectFormPage,
+  RegisterPage,
+} from "./pages/RoutePages";
+
+function lazyPage(content: ReactNode) {
+  return (
+    <Suspense
+      fallback={
+        <Box
+          role="status"
+          aria-label="Đang tải trang"
+          sx={{ display: "grid", placeItems: "center", minHeight: 160 }}
+        >
+          <CircularProgress />
+        </Box>
+      }
+    >
+      {content}
+    </Suspense>
+  );
+}
 
 export const router = createBrowserRouter([
   {
     element: <AuthProvider />,
     children: [
-      { path: "/login", element: <LoginPage /> },
-      { path: "/register", element: <RegisterPage /> },
+      { path: "/login", element: lazyPage(<LoginPage />) },
+      { path: "/register", element: lazyPage(<RegisterPage />) },
       {
         path: "/",
         element: <Layout />,
         children: [
-          { index: true, element: <HomePage /> },
+          { index: true, element: lazyPage(<HomePage />) },
           {
             path: "profile",
             element: (
               <ProtectedRoute>
-                <ProfilePage />
+                {lazyPage(<ProfilePage />)}
               </ProtectedRoute>
             ),
           },
@@ -36,7 +59,7 @@ export const router = createBrowserRouter([
             path: "projects/new",
             element: (
               <ProtectedRoute allowedRoles={["Student"]}>
-                <ProjectFormPage />
+                {lazyPage(<ProjectFormPage />)}
               </ProtectedRoute>
             ),
           },
@@ -44,7 +67,7 @@ export const router = createBrowserRouter([
             path: "projects/:id/edit",
             element: (
               <ProtectedRoute allowedRoles={["Student"]}>
-                <ProjectFormPage />
+                {lazyPage(<ProjectFormPage />)}
               </ProtectedRoute>
             ),
           },
@@ -52,17 +75,25 @@ export const router = createBrowserRouter([
             path: "my-projects",
             element: (
               <ProtectedRoute allowedRoles={["Student"]}>
-                <MyProjectsPage />
+                {lazyPage(<MyProjectsPage />)}
               </ProtectedRoute>
             ),
           },
-          { path: "projects/:id", element: <ProjectDetailPage /> },
-          { path: "companies/:id", element: <CompanyProfilePage /> },
+          { path: "projects/:id", element: lazyPage(<ProjectDetailPage />) },
+          { path: "companies/:id", element: lazyPage(<CompanyProfilePage />) },
+          {
+            path: "company/dashboard",
+            element: (
+              <ProtectedRoute allowedRoles={["Company"]}>
+                {lazyPage(<CompanyDashboardPage />)}
+              </ProtectedRoute>
+            ),
+          },
           {
             path: "inbox",
             element: (
               <ProtectedRoute allowedRoles={["Student"]}>
-                <InboxPage />
+                {lazyPage(<InboxPage />)}
               </ProtectedRoute>
             ),
           },
@@ -70,7 +101,7 @@ export const router = createBrowserRouter([
             path: "admin",
             element: (
               <ProtectedRoute allowedRoles={["Admin"]}>
-                <AdminPage />
+                {lazyPage(<AdminPage />)}
               </ProtectedRoute>
             ),
           },

@@ -16,7 +16,7 @@ public sealed class ProjectSearchService : IProjectSearchService
 
     public async Task<PagedResult<ProjectSummaryDto>> SearchAsync(
         ProjectSearchQuery query,
-        ProjectType? type,
+        IReadOnlyCollection<ProjectType> types,
         bool sortByViews,
         CancellationToken ct = default)
     {
@@ -33,17 +33,20 @@ public sealed class ProjectSearchService : IProjectSearchService
                  project.Description.Contains(keyword)));
         }
 
-        if (type.HasValue)
+        if (types.Count > 0)
         {
-            var typeName = type.Value.ToString();
-            projects = projects.Where(project => project.Type == typeName);
+            var typeNames = types.Select(item => item.ToString()).ToArray();
+            projects = projects.Where(project => typeNames.Contains(project.Type));
         }
 
-        if (query.Tag.HasValue)
+        var tagIds = (query.TagIds ?? Array.Empty<int>())
+            .Concat(query.Tag.HasValue ? new[] { query.Tag.Value } : Array.Empty<int>())
+            .Distinct()
+            .ToArray();
+        if (tagIds.Length > 0)
         {
-            var tagId = query.Tag.Value;
             projects = projects.Where(project =>
-                project.ProjectTags.Any(projectTag => projectTag.TagId == tagId));
+                project.ProjectTags.Any(projectTag => tagIds.Contains(projectTag.TagId)));
         }
 
         if (query.UniversityId.HasValue)
@@ -53,6 +56,15 @@ public sealed class ProjectSearchService : IProjectSearchService
                 project.UniversityId == universityId);
         }
 
+        if (query.MinLat.HasValue)
+        {
+            projects = projects.Where(project =>
+                project.Latitude >= query.MinLat.Value &&
+                project.Latitude <= query.MaxLat!.Value &&
+                project.Longitude >= query.MinLng!.Value &&
+                project.Longitude <= query.MaxLng!.Value);
+        }
+
         var totalItems = await projects.CountAsync(ct);
         var orderedProjects = sortByViews
             ? projects.OrderByDescending(project => project.ViewCount)
@@ -60,18 +72,21 @@ public sealed class ProjectSearchService : IProjectSearchService
             : projects.OrderByDescending(project => project.CreatedAt)
                 .ThenByDescending(project => project.Id);
 
-        var rows = await orderedProjects
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
-            .Select(project => new ProjectSummaryDto(
-                project.Id,
-                project.Title,
-                Enum.Parse<ProjectType>(project.Type, ignoreCase: true),
-                project.ThumbnailUrl,
-                project.Latitude,
-                project.Longitude,
-                project.CreatedAt))
-            .ToListAsync(ct);
+        var offset = (long)(query.Page - 1) * query.PageSize;
+        var rows = offset >= totalItems
+            ? new List<ProjectSummaryDto>()
+            : await orderedProjects
+                .Skip((int)offset)
+                .Take(query.PageSize)
+                .Select(project => new ProjectSummaryDto(
+                    project.Id,
+                    project.Title,
+                    Enum.Parse<ProjectType>(project.Type, ignoreCase: true),
+                    project.ThumbnailUrl,
+                    project.Latitude,
+                    project.Longitude,
+                    project.CreatedAt))
+                .ToListAsync(ct);
 
         return new PagedResult<ProjectSummaryDto>(
             rows,

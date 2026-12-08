@@ -219,6 +219,20 @@ export default function Layout() {
                   Quản trị
                 </Button>
               )}
+              {user.role.toLowerCase() === "company" && (
+                <Button
+                  variant="text"
+                  color="inherit"
+                  component={Link}
+                  to="/company/dashboard"
+                  aria-current={
+                    isActive("/company/dashboard") ? "page" : undefined
+                  }
+                  sx={menuButtonSx(isActive("/company/dashboard"))}
+                >
+                  Khu vực công ty
+                </Button>
+              )}
               <Box
                 sx={{
                   display: "flex",

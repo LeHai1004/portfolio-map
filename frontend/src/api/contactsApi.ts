@@ -36,8 +36,6 @@ export type PagedResult<T> = {
   totalItems: number;
 };
 
-let inboxCache: InboxMessageDto[] = [];
-
 function toInboxMessage(item: ContactDto): InboxMessageDto {
   return {
     id: item.id,
@@ -54,12 +52,18 @@ function toInboxMessage(item: ContactDto): InboxMessageDto {
   };
 }
 
-export async function getInbox(): Promise<InboxMessageDto[]> {
+export async function getInbox(
+  page = 1,
+  pageSize = 10,
+): Promise<PagedResult<InboxMessageDto>> {
   const response = await api.get<PagedResult<ContactDto>>(
     "/api/contacts/inbox",
+    { params: { page, pageSize } },
   );
-  inboxCache = response.data.items.map(toInboxMessage);
-  return inboxCache;
+  return {
+    ...response.data,
+    items: response.data.items.map(toInboxMessage),
+  };
 }
 
 export async function getSentContacts(
@@ -75,59 +79,8 @@ export async function getSentContacts(
 
 export async function markInboxMessageAsRead(
   id: number,
-): Promise<InboxMessageDto | null> {
-  try {
-    await api.put(`/api/contacts/${id}/read`);
-  } catch (error) {
-    if (isAxiosError(error) && error.response?.status === 404) {
-      return null;
-    }
-    throw error;
-  }
-
-  const cached = inboxCache.find((item) => item.id === id);
-  if (cached) {
-    const updated = { ...cached, isRead: true };
-    inboxCache = inboxCache.map((item) =>
-      item.id === id ? updated : item,
-    );
-    return updated;
-  }
-
-  let page = 1;
-  let pageSize = 10;
-  let totalItems = Number.POSITIVE_INFINITY;
-
-  while ((page - 1) * pageSize < totalItems) {
-    const response = await api.get<PagedResult<ContactDto>>(
-      "/api/contacts/inbox",
-      { params: { page, pageSize } },
-    );
-    const result = response.data;
-    const message = result.items.find((item) => item.id === id);
-
-    if (message) {
-      const updated = { ...toInboxMessage(message), isRead: true };
-      inboxCache = [...inboxCache, updated];
-      return updated;
-    }
-
-    if (
-      result.page !== page ||
-      result.pageSize < 1 ||
-      result.totalItems < 0
-    ) {
-      throw new Error("API trả về thông tin phân trang inbox không hợp lệ.");
-    }
-
-    page = result.page + 1;
-    pageSize = result.pageSize;
-    totalItems = result.totalItems;
-  }
-
-  throw new Error(
-    `Đã đánh dấu thư ${id} đã đọc nhưng không tìm thấy trong inbox.`,
-  );
+): Promise<void> {
+  await api.put(`/api/contacts/${id}/read`);
 }
 
 export type CreateContactRequest = {

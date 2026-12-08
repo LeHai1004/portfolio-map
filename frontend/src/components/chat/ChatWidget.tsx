@@ -117,6 +117,13 @@ function parseStoredChatState(serialized: string): StoredChatState | null {
   }
 }
 
+function loadStoredChatState(userId: string): StoredChatState {
+  const storedValue = sessionStorage.getItem(`chat-widget:${userId}`);
+  return storedValue
+    ? parseStoredChatState(storedValue) ?? { messages: [], isOpen: false }
+    : { messages: [], isOpen: false };
+}
+
 function getErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
     if (error.response?.status === 401) {
@@ -157,13 +164,31 @@ function SendIcon() {
 
 export default function ChatWidget() {
   const { user } = useAuth();
-  const userId = user?.id ?? null;
+  const previousUserIdRef = useRef<string | null>(user?.id ?? null);
+
+  useEffect(() => {
+    const previousUserId = previousUserIdRef.current;
+    if (previousUserId && !user?.id) {
+      sessionStorage.removeItem(`chat-widget:${previousUserId}`);
+    }
+    previousUserIdRef.current = user?.id ?? null;
+  }, [user?.id]);
+
+  if (!user) {
+    return null;
+  }
+
+  return <ChatConversation key={user.id} userId={user.id} />;
+}
+
+function ChatConversation({ userId }: { userId: string }) {
   const theme = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
+  const [storedState] = useState(() => loadStoredChatState(userId));
+  const [isOpen, setIsOpen] = useState(storedState.isOpen);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [completedMessages, setCompletedMessages] = useState<ChatMessage[]>([]);
-  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>(storedState.messages);
+  const [completedMessages, setCompletedMessages] =
+    useState<ChatMessage[]>(storedState.messages);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryPayload, setRetryPayload] = useState<ChatRequestPayload | null>(
     null,
@@ -171,7 +196,6 @@ export default function ChatWidget() {
   const messagesRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   const activeRequestRef = useRef<AbortController | null>(null);
-  const previousUserIdRef = useRef<string | null>(null);
 
   const chatMutation = useMutation({
     mutationFn: ({ message, history, signal }: ChatMutationInput) =>
@@ -189,45 +213,6 @@ export default function ChatWidget() {
   }, []);
 
   useEffect(() => {
-    const previousUserId = previousUserIdRef.current;
-    if (previousUserId && previousUserId !== userId) {
-      activeRequestRef.current?.abort();
-      activeRequestRef.current = null;
-      if (!userId) {
-        sessionStorage.removeItem(`chat-widget:${previousUserId}`);
-      }
-      setMessages([]);
-      setCompletedMessages([]);
-      setIsOpen(false);
-      setErrorMessage(null);
-      setRetryPayload(null);
-    }
-
-    previousUserIdRef.current = userId;
-    setLoadedUserId(null);
-    if (!userId) {
-      return;
-    }
-
-    const storedValue = sessionStorage.getItem(`chat-widget:${userId}`);
-    const storedState = storedValue
-      ? parseStoredChatState(storedValue)
-      : null;
-    const restoredState = storedState ?? { messages: [], isOpen: false };
-
-    setMessages(restoredState.messages);
-    setCompletedMessages(restoredState.messages);
-    setIsOpen(restoredState.isOpen);
-    setErrorMessage(null);
-    setRetryPayload(null);
-    setLoadedUserId(userId);
-  }, [userId]);
-
-  useEffect(() => {
-    if (!userId || loadedUserId !== userId) {
-      return;
-    }
-
     sessionStorage.setItem(
       `chat-widget:${userId}`,
       JSON.stringify({
@@ -235,7 +220,7 @@ export default function ChatWidget() {
         isOpen,
       }),
     );
-  }, [completedMessages, isOpen, loadedUserId, userId]);
+  }, [completedMessages, isOpen, userId]);
 
   useEffect(() => {
     const messagesElement = messagesRef.current;
@@ -332,10 +317,6 @@ export default function ChatWidget() {
     event.preventDefault();
     sendMessage(input);
   };
-
-  if (!user || loadedUserId !== userId) {
-    return null;
-  }
 
   return (
     <>

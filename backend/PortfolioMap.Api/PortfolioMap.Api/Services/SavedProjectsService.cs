@@ -71,6 +71,16 @@ public sealed class SavedProjectsService : ISavedProjectsService
         return SavedProjectResult.Ok();
     }
 
+    public Task<bool> IsSavedAsync(
+        string userId,
+        int projectId,
+        CancellationToken ct = default) =>
+        _db.SavedProjects
+            .AsNoTracking()
+            .AnyAsync(
+                item => item.UserId == userId && item.ProjectId == projectId,
+                ct);
+
     public async Task<PagedResult<SavedProjectDto>> GetAsync(
         string userId,
         int page,

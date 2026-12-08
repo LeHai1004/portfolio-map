@@ -8,7 +8,7 @@ public interface IProjectSearchService
 {
     Task<PagedResult<ProjectSummaryDto>> SearchAsync(
         ProjectSearchQuery query,
-        ProjectType? type,
+        IReadOnlyCollection<ProjectType> types,
         bool sortByViews,
         CancellationToken ct = default);
 

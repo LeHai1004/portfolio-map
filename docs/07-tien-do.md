@@ -1,6 +1,6 @@
 # Tiến độ
 
-Cập nhật lần cuối: 10/11/2026. Mỗi lần xong việc thì sửa file này.
+Cập nhật lần cuối: 03/12/2026. Mỗi lần xong việc thì sửa file này.
 
 ## Đang chờ người khác
 
@@ -18,6 +18,8 @@ Cập nhật lần cuối: 10/11/2026. Mỗi lần xong việc thì sửa file n
 
 ## Đã xong
 
+- Đợt rà soát và hoàn thiện (03/12/2026, nhánh `feature/AI-ML`, chưa commit/merge): kiểm tra khóa tài khoản với JWT, lọc tìm kiếm theo viewport và nhiều điều kiện, URL giữ bộ lọc, dashboard Company, trạng thái lưu dự án, inbox phân trang, giới hạn lịch sử AI, chia chunk frontend, CI và unit tests. `npm run lint`, `npm run build`, `dotnet test` đạt; 9/9 backend tests. Chưa xác minh Scalar/SQL Server hoặc dữ liệu 300 ghim; xem [báo cáo cập nhật](./10-cap-nhat-toan-du-an.md).
+- Chưa tạo migration, chưa làm báo cáo nội dung, xác minh email hoặc khôi phục mật khẩu theo phạm vi đã chốt.
 - Hồ sơ công khai: bỏ email khỏi response; build backend thành công. T-08–T-16 chưa chạy qua Scalar vì API chưa khởi động.
 - Dọn nhánh máy Hải, còn develop, main, pr-16.
 - Trello: các thẻ S2-07, S1-13, S1-15, S1-16, S1-17, S1-18, Dự án của tôi, Chế độ sửa dự án, review #33 đã sang Xong.

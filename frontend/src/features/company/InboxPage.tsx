@@ -7,6 +7,7 @@ import {
   Button,
   Container,
   ListItemButton,
+  Pagination,
   Paper,
   Skeleton,
   Stack,
@@ -47,19 +48,17 @@ function formatMessageDate(value: string): string {
 
 export default function InboxPage() {
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const [selectedMessageId, setSelectedMessageId] = useState<number | null>(
     null,
   );
   const inboxQuery = useQuery({
-    queryKey: ["contacts", "inbox"],
-    queryFn: getInbox,
+    queryKey: ["contacts", "inbox", page],
+    queryFn: () => getInbox(page, 10),
   });
   const markReadMutation = useMutation({
     mutationFn: markInboxMessageAsRead,
-    onSuccess: async (message) => {
-      if (!message) {
-        return;
-      }
+    onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ["contacts", "inbox"],
       });
@@ -96,7 +95,7 @@ export default function InboxPage() {
     );
   }
 
-  const messages = inboxQuery.data;
+  const messages = inboxQuery.data.items;
 
   return (
     <Container maxWidth="md" sx={{ py: { xs: 3, sm: 5 } }}>
@@ -109,6 +108,12 @@ export default function InboxPage() {
             Lời nhắn từ các công ty
           </Typography>
         </Box>
+
+        {markReadMutation.isError && (
+          <Alert severity="error">
+            Không thể đánh dấu lời nhắn đã đọc. Vui lòng thử lại.
+          </Alert>
+        )}
 
         {messages.length === 0 ? (
           <Paper
@@ -140,6 +145,14 @@ export default function InboxPage() {
                 animationDelay={index * 40}
               />
             ))}
+            {inboxQuery.data.totalItems > 10 && (
+              <Pagination
+                count={Math.ceil(inboxQuery.data.totalItems / 10)}
+                page={page}
+                onChange={(_, value) => setPage(value)}
+                sx={{ alignSelf: "center" }}
+              />
+            )}
           </Stack>
         )}
       </Stack>

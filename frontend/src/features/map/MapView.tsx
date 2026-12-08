@@ -8,8 +8,9 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type Map as LeafletMap } from "leaflet";
+import { useSearchParams } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
@@ -36,6 +37,7 @@ import {
   searchProjects,
   type ProjectSearchFilters,
 } from "../../api/searchApi";
+import type { ProjectType } from "../../api/projectsApi";
 import { getUniversities } from "../../api/universitiesApi";
 import { getTags } from "../../api/tagsApi";
 import ProjectQuickViewPanel from "./ProjectQuickViewPanel";
@@ -54,6 +56,34 @@ const pinIcon = new Icon({
   popupAnchor: [1, -34],
   shadowSize: [41, 41],
 });
+
+const projectTypes: ProjectType[] = ["Web", "Mobile", "Game", "AI", "Other"];
+const projectTypeSet = new Set<string>(projectTypes);
+
+function readSearchFilters(params: URLSearchParams): ProjectSearchFilters {
+  const types = params
+    .getAll("types")
+    .filter((type): type is ProjectType => projectTypeSet.has(type));
+  const tagIds = [
+    ...new Set(
+      params
+        .getAll("tagIds")
+        .map(Number)
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    ),
+  ];
+  const universityIdValue = Number(params.get("universityId"));
+
+  return {
+    keyword: params.get("keyword") ?? "",
+    types: [...new Set(types)],
+    tagIds,
+    universityId:
+      Number.isSafeInteger(universityIdValue) && universityIdValue > 0
+        ? universityIdValue
+        : null,
+  };
+}
 
 function MapInteractionTracker({
   onInteractionChange,
@@ -123,6 +153,11 @@ function LocateIcon() {
 }
 
 export default function MapView() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchFilters = useMemo(
+    () => readSearchFilters(searchParams),
+    [searchParams],
+  );
   const theme = useTheme();
   const prefersReducedMotion = useMediaQuery(
     "(prefers-reduced-motion: reduce)",
@@ -138,19 +173,10 @@ export default function MapView() {
   );
   const [locationError, setLocationError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [searchFilters, setSearchFilters] = useState<ProjectSearchFilters>({
-    keyword: "",
-    types: [],
-    tagIds: [],
-    universityId: null,
-  });
   const hasSearchFilters =
     searchFilters.keyword.trim().length > 0 ||
     searchFilters.types.length > 0 ||
     searchFilters.tagIds.length > 0 ||
-    searchFilters.universityId !== null;
-  const hasProjectSearchFilters =
-    searchFilters.keyword.trim().length > 0 ||
     searchFilters.universityId !== null;
   useEffect(() => {
     if (!viewBounds) {
@@ -166,18 +192,22 @@ export default function MapView() {
   const pinsQuery = useQuery({
     queryKey: [
       "map-results",
-      hasProjectSearchFilters
-        ? "search"
-        : hasSearchFilters
-          ? "filtered-pins"
-          : "viewport-pins",
-      hasProjectSearchFilters
-        ? searchFilters
-        : [debouncedBounds, searchFilters.types, searchFilters.tagIds],
+      hasSearchFilters ? "search" : "viewport-pins",
+      debouncedBounds,
+      searchFilters,
     ],
     queryFn: async () => {
-      if (hasProjectSearchFilters) {
-        const results = await searchProjects(searchFilters, 1);
+      if (!debouncedBounds) {
+        throw new Error("Không thể tải ghim khi chưa xác định khung bản đồ.");
+      }
+
+      if (hasSearchFilters) {
+        const results = await searchProjects(
+          searchFilters,
+          1,
+          debouncedBounds,
+          500,
+        );
         return results.items.map((project): MapPin => ({
           id: project.id,
           title: project.title,
@@ -188,15 +218,12 @@ export default function MapView() {
         }));
       }
 
-      if (!debouncedBounds) {
-        throw new Error("Không thể tải ghim khi chưa xác định khung bản đồ.");
-      }
       return getMapPins(debouncedBounds, {
         types: searchFilters.types,
         tagIds: searchFilters.tagIds,
       });
     },
-    enabled: hasProjectSearchFilters || debouncedBounds !== null,
+    enabled: debouncedBounds !== null,
     placeholderData: hasSearchFilters
       ? undefined
       : (previousPins, previousQuery) =>
@@ -225,6 +252,24 @@ export default function MapView() {
     isMapInteractingRef.current = interacting;
     setIsMapInteracting(interacting);
   }, []);
+  const handleSearchFiltersChange = useCallback(
+    (filters: ProjectSearchFilters) => {
+      const params = new URLSearchParams();
+      const keyword = filters.keyword.trim();
+      if (keyword) params.set("keyword", keyword);
+      for (const type of filters.types) {
+        params.append("types", type);
+      }
+      for (const tagId of filters.tagIds) {
+        params.append("tagIds", String(tagId));
+      }
+      if (filters.universityId !== null) {
+        params.set("universityId", String(filters.universityId));
+      }
+      setSearchParams(params, { replace: true });
+    },
+    [setSearchParams],
+  );
 
   const locateUser = () => {
     if (!navigator.geolocation) {
@@ -261,9 +306,11 @@ export default function MapView() {
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
       <ProjectSearchBar
+        key={searchParams.toString()}
         tags={tagsQuery.data ?? []}
         universities={universitiesQuery.data ?? []}
-        onChange={setSearchFilters}
+        initialFilters={searchFilters}
+        onChange={handleSearchFiltersChange}
         disableAnimation={isMapInteracting}
       />
       <MapContainer

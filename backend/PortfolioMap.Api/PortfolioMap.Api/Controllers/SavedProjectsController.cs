@@ -81,6 +81,24 @@ public class SavedProjectsController : ControllerBase
             }));
     }
 
+    [HttpGet("{projectId:int}")]
+    [ProducesResponseType(typeof(SavedProjectStatusDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<SavedProjectStatusDto>> GetProjectStatus(
+        int projectId,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(CurrentUserId))
+        {
+            return Unauthorized(new ApiErrorResponse(
+                "Chưa đăng nhập hoặc token sai"));
+        }
+
+        var isSaved = await _savedProjects.IsSavedAsync(CurrentUserId, projectId, ct);
+        return Ok(new SavedProjectStatusDto(isSaved));
+    }
+
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<SavedProjectDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]

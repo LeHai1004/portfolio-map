@@ -48,3 +48,29 @@ Ghi nhận thời gian từ lúc gửi request tới khi nhận đủ response. 
 | --- | --- | --- | --- |
 | T-19A | Kéo bản đồ, zoom với 300 ghim | Không có hiện tượng giật đáng kể; ghim cập nhật theo khung | Chưa chạy: cần seed và giao diện |
 | T-19B | Chụp màn hình sau khi kéo/zoom | Gửi ảnh minh họa cho Hải | Chưa có ảnh |
+
+## T-20: Kiểm tra trạng thái tài khoản và hội thoại AI
+
+| Thử nghiệm | Các bước | Kết quả mong đợi | Kết quả thật |
+| --- | --- | --- | --- |
+| T-20A | Gửi request bằng JWT của tài khoản đang hoạt động | Request được xác thực | Đạt qua unit test `JwtPrincipalValidatorTests` |
+| T-20B | Khóa hoặc xóa người dùng đã được cấp JWT rồi gửi request | 401, lỗi theo `{ message, errors }` | Đạt kiểm tra logic bằng unit test; chưa chạy API với SQL Server |
+| T-20C | Gửi chat với trên 6 mục lịch sử, vai trò không hợp lệ hoặc nội dung trên 2000 ký tự | 400, có `errors` theo trường; không gọi Gemini | Đạt qua unit test `AiControllerTests` |
+
+## T-21: Khu vực công ty và lưu dự án
+
+| Thử nghiệm | Các bước | Kết quả mong đợi | Kết quả thật |
+| --- | --- | --- | --- |
+| T-21A | Mở `/company/dashboard` khi là Company | Hiện hồ sơ, dự án đã lưu và liên hệ đã gửi theo trang | Chưa chạy giao diện/API thật |
+| T-21B | Mở `/company/dashboard` khi chưa đăng nhập hoặc sai vai trò | Chuyển tới đăng nhập hoặc báo không đủ quyền | Chưa chạy giao diện/API thật |
+| T-21C | Company gọi `GET /api/saved-projects/{projectId}` | 200 `{ "isSaved": true/false }` đúng theo tài khoản | Đạt qua unit test service; chưa chạy API với SQL Server |
+| T-21D | Student hoặc khách gọi endpoint trạng thái đã lưu | 403 hoặc 401 tương ứng | Chưa chạy qua Scalar |
+
+## T-22: Tìm kiếm và hộp thư phân trang
+
+| Thử nghiệm | Các bước | Kết quả mong đợi | Kết quả thật |
+| --- | --- | --- | --- |
+| T-22A | Tìm dự án với nhiều `types`, `tagIds` và đủ bốn tọa độ viewport | Một trang kết quả phù hợp, không cộng trùng tổng | Chưa chạy qua Scalar |
+| T-22B | Gửi bounding box thiếu tọa độ hoặc tọa độ sai | 400, `{ message, errors }` | Chưa chạy qua Scalar |
+| T-22C | Mở inbox và chuyển trang; đánh dấu lời nhắn đã đọc | Chỉ tải trang cần thiết và trạng thái được làm mới từ API | Chưa chạy giao diện/API thật |
+| T-22D | Áp dụng bộ lọc, tải lại hoặc chia sẻ URL | Bộ lọc loại/tag/trường/từ khóa được khôi phục từ query string | Chưa chạy browser test |

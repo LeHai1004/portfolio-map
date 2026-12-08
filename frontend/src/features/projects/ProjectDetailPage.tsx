@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
@@ -15,11 +15,16 @@ import {
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 import { Link as RouterLink, useParams } from "react-router-dom";
-import { removeSavedProject, saveProject } from "../../api/savedProjectsApi";
+import {
+  getSavedProjectStatus,
+  removeSavedProject,
+  saveProject,
+} from "../../api/savedProjectsApi";
 import { getProjectById, type ProjectType } from "../../api/projectsApi";
 import ContactStudentDialog from "../company/ContactStudentDialog";
 import CommentSection from "../interaction/CommentSection";
 import LikeButton from "../interaction/LikeButton";
+import { useAuth } from "../auth/authContextStore";
 
 type IconName =
   | "project"
@@ -120,19 +125,26 @@ function ProjectNotFound() {
 export default function ProjectDetailPage() {
   const { id } = useParams();
   const theme = useTheme();
-  const [savedProjectId, setSavedProjectId] = useState<number | null>(null);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [notice, setNotice] = useState<{
     message: string;
     severity: "success" | "error";
   } | null>(null);
   const projectId = Number(id);
-  const isSaved = savedProjectId === projectId;
+  const isCompany = user?.role === "Company";
   const hasValidId =
     id !== undefined &&
     /^\d+$/.test(id) &&
     Number.isSafeInteger(projectId) &&
     projectId > 0;
+  const savedProjectStatusQuery = useQuery({
+    queryKey: ["saved-project-status", projectId],
+    queryFn: () => getSavedProjectStatus(projectId),
+    enabled: hasValidId && isCompany,
+  });
+  const isSaved = savedProjectStatusQuery.data?.isSaved ?? false;
   const query = useQuery({
     queryKey: ["project-detail", projectId],
     queryFn: () => getProjectById(projectId),
@@ -141,8 +153,14 @@ export default function ProjectDetailPage() {
   const saveMutation = useMutation({
     mutationFn: (shouldSave: boolean) =>
       shouldSave ? saveProject(projectId) : removeSavedProject(projectId),
-    onSuccess: (_result, shouldSave) =>
-      setSavedProjectId(shouldSave ? projectId : null),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["saved-project-status", projectId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["saved-projects"] }),
+      ]);
+    },
     onError: () =>
       setNotice({
         message: "Không thể cập nhật trạng thái lưu dự án. Vui lòng thử lại.",
@@ -356,6 +374,28 @@ export default function ProjectDetailPage() {
               flexWrap: "wrap",
             }}
           >
+            {isCompany && savedProjectStatusQuery.isError && (
+              <Alert
+                severity="error"
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => void savedProjectStatusQuery.refetch()}
+                  >
+                    Thử lại
+                  </Button>
+                }
+              >
+                Không thể tải trạng thái dự án đã lưu.
+              </Alert>
+            )}
+            {isCompany && saveMutation.isError && (
+              <Alert severity="error">
+                Không thể cập nhật trạng thái lưu dự án. Có thể dự án đã được
+                lưu trước đó.
+              </Alert>
+            )}
             {project.githubUrl && (
               <Button
                 component="a"
@@ -382,44 +422,36 @@ export default function ProjectDetailPage() {
                 Xem demo
               </Button>
             )}
-            <Button
-              variant="outlined"
-              color="primary"
-              aria-pressed={isSaved}
-              disabled={saveMutation.isPending}
-              onClick={() => saveMutation.mutate(!isSaved)}
-              startIcon={
-                <DetailIcon
-                  name={isSaved ? "bookmarkFilled" : "bookmark"}
-                />
-              }
-              sx={{
-                transition: "transform 150ms ease",
-                "&:active": { transform: "scale(0.98)" },
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none",
-                  "&:active": { transform: "none" },
-                },
-              }}
-            >
-              {isSaved ? "Đã lưu" : "Lưu dự án"}
-            </Button>
-            <Button
-              variant="contained"
-              color="primary"
-              startIcon={<DetailIcon name="mail" />}
-              onClick={() => setContactDialogOpen(true)}
-              sx={{
-                transition: "transform 150ms ease",
-                "&:active": { transform: "scale(0.98)" },
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none",
-                  "&:active": { transform: "none" },
-                },
-              }}
-            >
-              Liên hệ sinh viên
-            </Button>
+            {isCompany && (
+              <>
+                <Button
+                  variant="outlined"
+                  color="primary"
+                  aria-pressed={isSaved}
+                  disabled={
+                    saveMutation.isPending ||
+                    savedProjectStatusQuery.isPending ||
+                    savedProjectStatusQuery.isError
+                  }
+                  onClick={() => saveMutation.mutate(!isSaved)}
+                  startIcon={
+                    <DetailIcon
+                      name={isSaved ? "bookmarkFilled" : "bookmark"}
+                    />
+                  }
+                >
+                  {isSaved ? "Đã lưu" : "Lưu dự án"}
+                </Button>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<DetailIcon name="mail" />}
+                  onClick={() => setContactDialogOpen(true)}
+                >
+                  Liên hệ sinh viên
+                </Button>
+              </>
+            )}
           </Box>
         </Stack>
       </Paper>

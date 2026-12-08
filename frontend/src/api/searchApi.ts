@@ -4,6 +4,7 @@ import type {
   ProjectSummaryDto,
   ProjectType,
 } from "./projectsApi";
+import type { MapBounds } from "./mapApi";
 import { toAbsoluteUrl } from "./toAbsoluteUrl";
 
 export type ProjectSearchFilters = {
@@ -18,66 +19,53 @@ export type NearbyProjectDto = ProjectSummaryDto & {
 };
 
 const SEARCH_PAGE_SIZE = 50;
+const MAX_MAP_PAGE_SIZE = 500;
 
 export async function searchProjects(
   filters: ProjectSearchFilters,
   page: number,
+  bounds?: MapBounds,
+  pageSize = SEARCH_PAGE_SIZE,
 ): Promise<PagedResult<ProjectSummaryDto>> {
   if (!Number.isInteger(page) || page < 1) {
     throw new RangeError("page phải từ 1 trở lên");
   }
-
-  const types: (ProjectType | undefined)[] = filters.types.length
-    ? [...new Set(filters.types)]
-    : [undefined];
-  const tagIds: (number | undefined)[] = filters.tagIds.length
-    ? [...new Set(filters.tagIds)]
-    : [undefined];
-  const keyword = filters.keyword.trim();
-  const responses = await Promise.all(
-    types.flatMap((type) =>
-      tagIds.map((tag) =>
-        api.get<PagedResult<ProjectSummaryDto>>("/api/projects", {
-          params: {
-            ...(keyword ? { keyword } : {}),
-            ...(type === undefined ? {} : { type }),
-            ...(tag === undefined ? {} : { tag }),
-            ...(filters.universityId === null
-              ? {}
-              : { universityId: filters.universityId }),
-            page,
-            pageSize: SEARCH_PAGE_SIZE,
-          },
-        }),
-      ),
-    ),
-  );
-  const uniqueProjects = new Map<number, ProjectSummaryDto>();
-  for (const response of responses) {
-    for (const project of response.data.items) {
-      uniqueProjects.set(project.id, {
-        ...project,
-        thumbnailUrl: toAbsoluteUrl(project.thumbnailUrl),
-      });
-    }
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_MAP_PAGE_SIZE) {
+    throw new RangeError(`pageSize phải từ 1 đến ${MAX_MAP_PAGE_SIZE}`);
   }
 
-  const items = [...uniqueProjects.values()]
-    .sort(
-      (left, right) =>
-        Date.parse(right.createdAt) - Date.parse(left.createdAt) ||
-        right.id - left.id,
-    )
-    .slice(0, SEARCH_PAGE_SIZE);
+  const params = new URLSearchParams();
+  const keyword = filters.keyword.trim();
+  if (keyword) params.append("keyword", keyword);
+  for (const type of new Set(filters.types)) {
+    params.append("types", type);
+  }
+  for (const tagId of new Set(filters.tagIds)) {
+    params.append("tagIds", String(tagId));
+  }
+  if (filters.universityId !== null) {
+    params.append("universityId", String(filters.universityId));
+  }
+  if (bounds) {
+    params.append("minLat", String(bounds.minLat));
+    params.append("maxLat", String(bounds.maxLat));
+    params.append("minLng", String(bounds.minLng));
+    params.append("maxLng", String(bounds.maxLng));
+  }
+  params.append("page", String(page));
+  params.append("pageSize", String(pageSize));
+
+  const response = await api.get<PagedResult<ProjectSummaryDto>>(
+    "/api/projects",
+    { params },
+  );
 
   return {
-    items,
-    page,
-    pageSize: SEARCH_PAGE_SIZE,
-    totalItems: responses.reduce(
-      (total, response) => total + response.data.totalItems,
-      0,
-    ),
+    ...response.data,
+    items: response.data.items.map((project) => ({
+      ...project,
+      thumbnailUrl: toAbsoluteUrl(project.thumbnailUrl),
+    })),
   };
 }
 
