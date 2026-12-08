@@ -16,6 +16,15 @@ public class TagsController : ControllerBase
     /// <summary>Danh sách tag công nghệ. Quyền: Public.</summary>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TagDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<TagDto>>> GetAll(CancellationToken ct) =>
-        Ok(await _projects.GetTagsAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<TagDto>>> GetAll(CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await _projects.GetTagsAsync(ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
+    }
 }

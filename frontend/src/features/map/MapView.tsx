@@ -20,6 +20,7 @@ import {
   Button,
   Fab,
   Fade,
+  GlobalStyles,
   Paper,
   Skeleton,
   Slide,
@@ -260,6 +261,12 @@ export default function MapView() {
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
+      <GlobalStyles styles={{
+        ".leaflet-control-zoom": { border: "0 !important", boxShadow: `${theme.shadows[6]} !important`, borderRadius: "14px !important", overflow: "hidden" },
+        ".leaflet-control-zoom a": { width: "38px !important", height: "38px !important", lineHeight: "38px !important", color: `${theme.palette.primary.main} !important`, background: `${theme.palette.background.paper} !important`, border: "0 !important", fontWeight: "600 !important", transition: "transform 160ms ease, opacity 160ms ease" },
+        ".leaflet-control-zoom a:hover": { background: `${theme.palette.background.default} !important`, transform: "translateY(-2px)" },
+        "@media (prefers-reduced-motion: reduce)": { ".leaflet-control-zoom a": { transition: "none !important" } },
+      }} />
       <ProjectSearchBar
         tags={tagsQuery.data ?? []}
         universities={universitiesQuery.data ?? []}
@@ -329,6 +336,13 @@ export default function MapView() {
           bottom: 24,
           left: "50%",
           zIndex: theme.zIndex.fab,
+          bgcolor: "background.paper",
+          color: "primary.main",
+          boxShadow: theme.shadows[6],
+          borderRadius: 3,
+          transition: prefersReducedMotion ? "none" : "transform 160ms ease, opacity 160ms ease",
+          "&:hover": { bgcolor: "background.paper", transform: "translateY(-3px)" },
+          "&.Mui-disabled": { bgcolor: "background.paper", color: "primary.main", opacity: 0.65 },
           width: {
             xs: "calc(100% - 32px)",
             sm: "min(440px, calc(100% - 48px))",

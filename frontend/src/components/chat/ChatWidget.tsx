@@ -11,16 +11,16 @@ import {
   Alert,
   Box,
   Button,
-  CircularProgress,
   Fab,
   IconButton,
   Paper,
   Stack,
   SvgIcon,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { alpha, useTheme } from "@mui/material/styles";
 import Chip from "@mui/material/Chip";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -153,6 +153,14 @@ function SendIcon() {
       <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
     </SvgIcon>
   );
+}
+
+function SparkleIcon() {
+  return <SvgIcon aria-hidden="true"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Zm7 12 .9 3.1L23 18l-3.1.9L19 22l-.9-3.1L15 18l3.1-.9L19 14Z"/></SvgIcon>;
+}
+
+function SmartToyIcon() {
+  return <SvgIcon aria-hidden="true"><path d="M12 2a2 2 0 0 0-1 3.73V7H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-8a3 3 0 0 0-3-3h-5V5.73A2 2 0 0 0 12 2Zm-6 7h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Zm2 3v3h2v-3H8Zm6 0v3h2v-3h-2Z"/></SvgIcon>;
 }
 
 export default function ChatWidget() {
@@ -339,22 +347,33 @@ export default function ChatWidget() {
 
   return (
     <>
-      {!isOpen && (
+      <Tooltip title="Trợ lý gợi ý dự án" placement="left">
         <Fab
           color="primary"
-          aria-label="Mở khung chatbot"
+          aria-label={isOpen ? "Đóng khung chatbot" : "Mở khung chatbot"}
           aria-expanded={isOpen}
-          onClick={() => setIsOpen(true)}
+          aria-hidden={isOpen}
+          onClick={() => setIsOpen((open) => !open)}
           sx={{
             position: "fixed",
             right: { xs: 16, sm: 24 },
             bottom: { xs: 16, sm: 24 },
             zIndex: theme.zIndex.modal,
+            background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
+            boxShadow: `0 8px 24px ${alpha(theme.palette.primary.main, 0.32)}`,
+            opacity: isOpen ? 0 : 1,
+            transform: isOpen ? "scale(0.65)" : "scale(1)",
+            pointerEvents: isOpen ? "none" : "auto",
+            transition: "transform 180ms ease, opacity 180ms ease",
+            "&:hover": { background: `linear-gradient(135deg, ${theme.palette.primary.dark}, ${theme.palette.secondary.dark})`, transform: "translateY(-3px)" },
+            "&::before": { content: '""', position: "absolute", inset: -7, borderRadius: "50%", border: `2px solid ${alpha(theme.palette.secondary.main, 0.5)}`, opacity: isOpen ? 0 : 1, animation: isOpen ? "none" : "chatHalo 2.2s ease-out infinite" },
+            "@keyframes chatHalo": { "0%": { transform: "scale(.82)", opacity: 0.75 }, "100%": { transform: "scale(1.3)", opacity: 0 } },
+            "@media (prefers-reduced-motion: reduce)": { transition: "none", "&::before": { animation: "none" } },
           }}
         >
-          <ChatBubbleIcon />
+          <Box sx={{ display: "grid", placeItems: "center", transition: "transform 180ms ease", transform: isOpen ? "rotate(90deg)" : "rotate(0deg)", "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>{isOpen ? <CloseIcon /> : <ChatBubbleIcon />}</Box>
         </Fab>
-      )}
+      </Tooltip>
 
       <Paper
         role="dialog"
@@ -362,14 +381,14 @@ export default function ChatWidget() {
         aria-hidden={!isOpen}
         sx={{
           position: "fixed",
-          right: { xs: 12, sm: 24 },
-          bottom: { xs: 12, sm: 24 },
+          right: { xs: 0, sm: 24 },
+          bottom: { xs: 0, sm: 24 },
           zIndex: theme.zIndex.modal,
           display: "flex",
           flexDirection: "column",
-          width: { xs: "calc(100vw - 24px)", sm: 380 },
-          height: { xs: "min(72vh, 620px)", sm: 560 },
-          maxHeight: "calc(100vh - 24px)",
+          width: { xs: "100vw", sm: 360 },
+          height: { xs: "100dvh", sm: "min(520px, 70vh)" },
+          maxHeight: { xs: "100dvh", sm: "70vh" },
           overflow: "hidden",
           border: 1,
           borderColor: "divider",
@@ -379,7 +398,8 @@ export default function ChatWidget() {
           opacity: isOpen ? 1 : 0,
           transform: isOpen
             ? "translateY(0) scale(1)"
-            : "translateY(8px) scale(0.98)",
+            : "translate(12px, 12px) scale(0.92)",
+          transformOrigin: "bottom right",
           visibility: isOpen ? "visible" : "hidden",
           transition: isOpen
             ? theme.transitions.create(["transform", "opacity"], {
@@ -391,6 +411,7 @@ export default function ChatWidget() {
           "@media (prefers-reduced-motion: reduce)": {
             transition: "none",
           },
+          "@media (min-width:0px) and (max-width:599.95px)": { borderRadius: 0 },
         }}
       >
         <Box
@@ -398,24 +419,24 @@ export default function ChatWidget() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            px: 2,
-            py: 1.25,
-            borderBottom: 1,
-            borderColor: "divider",
+            px: 1.75,
+            py: 1,
+            color: "primary.contrastText",
+            background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
           }}
         >
-          <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              Gợi ý dự án
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Trợ lý Portfolio Map
-            </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+            <Box sx={{ width: 36, height: 36, flexShrink: 0, borderRadius: "50%", bgcolor: alpha(theme.palette.common.white, 0.2), display: "grid", placeItems: "center", border: `1px solid ${alpha(theme.palette.common.white, 0.35)}` }}><SmartToyIcon /></Box>
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.25 }}>Trợ lý Portfolio Map</Typography>
+              <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.65, color: alpha(theme.palette.common.white, 0.88) }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "success.light" }} />Đang trực tuyến</Typography>
+            </Box>
           </Box>
           <IconButton
             aria-label="Đóng khung chatbot"
             onClick={() => setIsOpen(false)}
             size="small"
+            sx={{ color: "common.white", bgcolor: alpha(theme.palette.common.white, 0.12), "&:hover": { bgcolor: alpha(theme.palette.common.white, 0.24) } }}
           >
             <CloseIcon />
           </IconButton>
@@ -430,14 +451,15 @@ export default function ChatWidget() {
             minHeight: 0,
             overflowY: "auto",
             p: 2,
+            background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.035)}, ${theme.palette.background.paper} 35%)`,
           }}
         >
           {messages.length === 0 ? (
             <Stack spacing={1.5}>
-              <Typography variant="body2">
+              <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}><Box sx={{ mt: 0.2, color: "primary.main" }}><SmartToyIcon /></Box><Paper elevation={0} sx={{ p: 1.5, borderRadius: "4px 16px 16px 16px", bgcolor: "background.default" }}><Typography variant="body2">
                 Xin chào! Hãy cho tôi biết bạn đang tìm loại dự án nào.
-              </Typography>
-              <Stack spacing={1}>
+              </Typography></Paper></Box>
+              <Stack spacing={0.9} sx={{ pl: 4, alignItems: "flex-start" }}>
                 {suggestedQuestions.map((question) => (
                   <Button
                     key={question}
@@ -445,7 +467,8 @@ export default function ChatWidget() {
                     size="small"
                     disabled={chatMutation.isPending}
                     onClick={() => sendMessage(question)}
-                    sx={{ justifyContent: "flex-start", textAlign: "left" }}
+                    startIcon={<SparkleIcon />}
+                    sx={{ width: "fit-content", maxWidth: "100%", justifyContent: "flex-start", textAlign: "left", borderRadius: 99, fontSize: "13px", lineHeight: 1.4, py: 0.45, px: 1.25, borderColor: alpha(theme.palette.primary.main, 0.2), "&:hover": { bgcolor: alpha(theme.palette.primary.main, 0.08), borderColor: "primary.main" } }}
                   >
                     {question}
                   </Button>
@@ -457,33 +480,28 @@ export default function ChatWidget() {
               {messages.map((message, index) => {
                 const isUserMessage = message.role === "user";
                 return (
-                  <Box
+                    <Box
                     key={`${message.role}-${index}`}
                     sx={{
                       display: "flex",
                       justifyContent: isUserMessage ? "flex-end" : "flex-start",
+                        alignItems: "flex-end",
+                        gap: 0.75,
                     }}
                   >
+                    {!isUserMessage && <Box sx={{ color: "primary.main", mb: 0.5 }}><SmartToyIcon /></Box>}
                     <Box
                       sx={{
                         maxWidth: "90%",
                         px: 1.5,
                         py: 1,
-                        borderRadius: 2,
-                        bgcolor: isUserMessage
-                          ? "primary.main"
-                          : "background.default",
+                        borderRadius: isUserMessage ? "16px 16px 4px 16px" : "4px 16px 16px 16px",
+                        background: isUserMessage ? `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})` : theme.palette.action.hover,
                         color: isUserMessage
                           ? "primary.contrastText"
                           : "text.primary",
                       }}
                     >
-                      <Typography
-                        variant="caption"
-                        sx={{ display: "block", mb: 0.25, opacity: 0.8 }}
-                      >
-                        {isUserMessage ? "Bạn" : "Trợ lý"}
-                      </Typography>
                       <Typography
                         variant="body2"
                         sx={{
@@ -509,6 +527,7 @@ export default function ChatWidget() {
                               size="small"
                               color="primary"
                               variant="outlined"
+                              icon={<SvgIcon aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6c0 4.5 6 14 6 14s6-9.5 6-14a6 6 0 0 0-6-6Zm0 8.5A2.5 2.5 0 1 1 12 5a2.5 2.5 0 0 1 0 5.5Z" /></SvgIcon>}
                               label={`${project.title} · ${project.type}`}
                             />
                           ))}
@@ -527,10 +546,7 @@ export default function ChatWidget() {
               spacing={1}
               sx={{ mt: 1.5, alignItems: "center" }}
             >
-              <CircularProgress size={16} aria-label="Đang trả lời" />
-              <Typography variant="body2" color="text.secondary">
-                Đang trả lời...
-              </Typography>
+              <Box aria-label="Đang trả lời" role="status" sx={{ display: "flex", gap: 0.5, p: 1.25, borderRadius: 3, bgcolor: "action.hover" }}>{[0, 1, 2].map((dot) => <Box key={dot} sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "primary.main", animation: "typingDot 900ms ease-in-out infinite", animationDelay: `${dot * 140}ms`, "@keyframes typingDot": { "0%, 60%, 100%": { transform: "translateY(0)" }, "30%": { transform: "translateY(-5px)" } }, "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} />)}</Box>
             </Stack>
           )}
         </Box>
@@ -559,11 +575,12 @@ export default function ChatWidget() {
           onSubmit={handleSubmit}
           sx={{
             display: "flex",
-            alignItems: "flex-end",
+            alignItems: "center",
             gap: 1,
             p: 1.5,
             borderTop: 1,
             borderColor: "divider",
+            bgcolor: "background.paper",
           }}
         >
           <TextField
@@ -586,20 +603,10 @@ export default function ChatWidget() {
                 sendMessage(input);
               }
             }}
-            slotProps={{
-              htmlInput: { maxLength: 500 },
-              formHelperText: { sx: { textAlign: "right", mr: 0 } },
-            }}
+            slotProps={{ htmlInput: { maxLength: 500 }, input: { endAdornment: <IconButton type="submit" aria-label="Gửi tin nhắn" disabled={chatMutation.isPending || !input.trim()} sx={{ width: 36, height: 36, color: "primary.contrastText", background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`, "&:hover": { background: `linear-gradient(135deg, ${theme.palette.primary.dark}, ${theme.palette.secondary.dark})` }, "&.Mui-disabled": { color: alpha(theme.palette.text.primary, 0.45), bgcolor: alpha(theme.palette.primary.main, 0.1), background: alpha(theme.palette.primary.main, 0.1) } }}><SendIcon /></IconButton> }}}
+            sx={{ "& .MuiOutlinedInput-root": { borderRadius: 4, pr: 0.5 }, "& .MuiInputBase-inputMultiline": { fontSize: theme.typography.body1.fontSize }, "& .MuiFormHelperText-root": { textAlign: "right", mr: 0, mt: 0.5, color: input.length >= 450 ? "warning.main" : "text.secondary" } }}
             helperText={`${input.length}/500`}
           />
-          <IconButton
-            type="submit"
-            color="primary"
-            aria-label="Gửi tin nhắn"
-            disabled={chatMutation.isPending || !input.trim()}
-          >
-            <SendIcon />
-          </IconButton>
         </Box>
       </Paper>
     </>
