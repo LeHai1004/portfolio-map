@@ -53,6 +53,11 @@ public sealed class ProjectSearchService : IProjectSearchService
                 project.UniversityId == universityId);
         }
 
+        if (!string.IsNullOrWhiteSpace(query.OwnerId))
+        {
+            projects = projects.Where(project => project.OwnerId == query.OwnerId);
+        }
+
         var totalItems = await projects.CountAsync(ct);
         var orderedProjects = sortByViews
             ? projects.OrderByDescending(project => project.ViewCount)

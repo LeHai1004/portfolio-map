@@ -20,6 +20,7 @@ import { getProjectById, type ProjectType } from "../../api/projectsApi";
 import ContactStudentDialog from "../company/ContactStudentDialog";
 import CommentSection from "../interaction/CommentSection";
 import LikeButton from "../interaction/LikeButton";
+import { useAuth } from "../auth/authContextStore";
 
 type IconName =
   | "project"
@@ -119,6 +120,7 @@ function ProjectNotFound() {
 
 export default function ProjectDetailPage() {
   const { id } = useParams();
+  const { user } = useAuth();
   const theme = useTheme();
   const [savedProjectId, setSavedProjectId] = useState<number | null>(null);
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
@@ -333,11 +335,33 @@ export default function ProjectDetailPage() {
               gap: 2,
             }}
           >
-            <MetadataBlock
-              icon="person"
-              label="Chủ dự án"
-              value={project.owner.fullName}
-            />
+            <Box
+              component={RouterLink}
+              to={user?.id === project.owner.id ? "/profile" : `/users/${encodeURIComponent(project.owner.id)}`}
+              sx={{
+                display: "block",
+                color: "inherit",
+                textDecoration: "none",
+                borderRadius: 2,
+                transition: "transform 160ms ease, opacity 160ms ease",
+                "&:hover": { transform: "translateY(-2px)", opacity: 0.9 },
+                "@media (prefers-reduced-motion: reduce)": {
+                  transition: "none",
+                  "&:hover": { transform: "none" },
+                },
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, p: 2, borderRadius: 2, bgcolor: "background.default", height: "100%" }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
+                  <Box sx={{ display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: 2, color: "primary.main", bgcolor: "background.paper", flexShrink: 0 }}><DetailIcon name="person" /></Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary">Chủ dự án</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{project.owner.fullName}</Typography>
+                  </Box>
+                </Box>
+                <Typography variant="caption" sx={{ color: "primary.main", flexShrink: 0 }}>Xem hồ sơ</Typography>
+              </Box>
+            </Box>
             {project.universityName && (
               <MetadataBlock
                 icon="school"

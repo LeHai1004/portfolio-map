@@ -22,6 +22,7 @@ const SEARCH_PAGE_SIZE = 50;
 export async function searchProjects(
   filters: ProjectSearchFilters,
   page: number,
+  ownerId?: string,
 ): Promise<PagedResult<ProjectSummaryDto>> {
   if (!Number.isInteger(page) || page < 1) {
     throw new RangeError("page phải từ 1 trở lên");
@@ -45,6 +46,7 @@ export async function searchProjects(
             ...(filters.universityId === null
               ? {}
               : { universityId: filters.universityId }),
+            ...(ownerId ? { ownerId } : {}),
             page,
             pageSize: SEARCH_PAGE_SIZE,
           },
