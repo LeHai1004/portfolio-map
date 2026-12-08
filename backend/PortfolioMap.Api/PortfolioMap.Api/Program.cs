@@ -78,10 +78,19 @@ builder.Services
             OnTokenValidated = async context =>
             {
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var isActive = await JwtPrincipalValidator.IsActiveUserAsync(
-                    context.Principal,
-                    db,
-                    context.HttpContext.RequestAborted);
+                bool isActive;
+                try
+                {
+                    isActive = await JwtPrincipalValidator.IsActiveUserAsync(
+                        context.Principal,
+                        db,
+                        context.HttpContext.RequestAborted);
+                }
+                catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+                {
+                    context.Fail("Yêu cầu đã bị hủy");
+                    return;
+                }
 
                 if (!isActive)
                 {
