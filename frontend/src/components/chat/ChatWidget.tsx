@@ -50,6 +50,19 @@ type StoredChatState = {
 
 const maxStoredMessages = 50;
 
+function loadStoredChatState(userId: string | null): StoredChatState {
+  try {
+    const storage = userId ? localStorage : sessionStorage;
+    const key = userId ? `pm-chat-${userId}` : "pm-chat-guest";
+    const storedValue = storage.getItem(key);
+    return storedValue
+      ? parseStoredChatState(storedValue) ?? { messages: [], isOpen: false }
+      : { messages: [], isOpen: false };
+  } catch {
+    return { messages: [], isOpen: false };
+  }
+}
+
 const suggestedQuestions = [
   "Gợi ý cho tôi vài dự án mobile dùng Kotlin",
   "Có dự án AI nào dành cho người mới không?",
@@ -155,6 +168,10 @@ function SendIcon() {
   );
 }
 
+function DeleteOutlineIcon() {
+  return <SvgIcon fontSize="small"><path d="M6 7h12l-1 14H7zm3-4h6l1 2h4v2H4V5h4z" /></SvgIcon>;
+}
+
 function SparkleIcon() {
   return <SvgIcon aria-hidden="true"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Zm7 12 .9 3.1L23 18l-3.1.9L19 22l-.9-3.1L15 18l3.1-.9L19 14Z"/></SvgIcon>;
 }
@@ -165,13 +182,17 @@ function SmartToyIcon() {
 
 export default function ChatWidget() {
   const { user } = useAuth();
-  const userId = user?.id ?? null;
+  const userId = user?.id == null ? null : String(user.id);
+  return <ChatWidgetConversation key={userId ?? "guest"} userId={userId} />;
+}
+
+function ChatWidgetConversation({ userId }: { userId: string | null }) {
   const theme = useTheme();
-  const [isOpen, setIsOpen] = useState(false);
+  const [storedState] = useState(() => loadStoredChatState(userId));
+  const [isOpen, setIsOpen] = useState(storedState.isOpen);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [completedMessages, setCompletedMessages] = useState<ChatMessage[]>([]);
-  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>(storedState.messages);
+  const [completedMessages, setCompletedMessages] = useState<ChatMessage[]>(storedState.messages);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryPayload, setRetryPayload] = useState<ChatRequestPayload | null>(
     null,
@@ -179,7 +200,6 @@ export default function ChatWidget() {
   const messagesRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
   const activeRequestRef = useRef<AbortController | null>(null);
-  const previousUserIdRef = useRef<string | null>(null);
 
   const chatMutation = useMutation({
     mutationFn: ({ message, history, signal }: ChatMutationInput) =>
@@ -197,53 +217,17 @@ export default function ChatWidget() {
   }, []);
 
   useEffect(() => {
-    const previousUserId = previousUserIdRef.current;
-    if (previousUserId && previousUserId !== userId) {
-      activeRequestRef.current?.abort();
-      activeRequestRef.current = null;
-      if (!userId) {
-        sessionStorage.removeItem(`chat-widget:${previousUserId}`);
-      }
-      setMessages([]);
-      setCompletedMessages([]);
-      setIsOpen(false);
-      setErrorMessage(null);
-      setRetryPayload(null);
-    }
-
-    previousUserIdRef.current = userId;
-    setLoadedUserId(null);
-    if (!userId) {
-      return;
-    }
-
-    const storedValue = sessionStorage.getItem(`chat-widget:${userId}`);
-    const storedState = storedValue
-      ? parseStoredChatState(storedValue)
-      : null;
-    const restoredState = storedState ?? { messages: [], isOpen: false };
-
-    setMessages(restoredState.messages);
-    setCompletedMessages(restoredState.messages);
-    setIsOpen(restoredState.isOpen);
-    setErrorMessage(null);
-    setRetryPayload(null);
-    setLoadedUserId(userId);
-  }, [userId]);
-
-  useEffect(() => {
-    if (!userId || loadedUserId !== userId) {
-      return;
-    }
-
-    sessionStorage.setItem(
-      `chat-widget:${userId}`,
-      JSON.stringify({
+    try {
+      const storage = userId ? localStorage : sessionStorage;
+      const key = userId ? `pm-chat-${userId}` : "pm-chat-guest";
+      storage.setItem(key, JSON.stringify({
         messages: completedMessages.slice(-maxStoredMessages),
         isOpen,
-      }),
-    );
-  }, [completedMessages, isOpen, loadedUserId, userId]);
+      }));
+    } catch {
+      // Storage may be unavailable in restricted browser contexts.
+    }
+  }, [completedMessages, isOpen, userId]);
 
   useEffect(() => {
     const messagesElement = messagesRef.current;
@@ -322,7 +306,7 @@ export default function ChatWidget() {
         message,
         history: messages.slice(-6).map(({ role, content }) => ({
           role,
-          content,
+          content: content.slice(0, 2000),
         })),
       };
 
@@ -340,10 +324,6 @@ export default function ChatWidget() {
     event.preventDefault();
     sendMessage(input);
   };
-
-  if (!user || loadedUserId !== userId) {
-    return null;
-  }
 
   return (
     <>
@@ -432,14 +412,33 @@ export default function ChatWidget() {
               <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.65, color: alpha(theme.palette.common.white, 0.88) }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: "success.light" }} />Đang trực tuyến</Typography>
             </Box>
           </Box>
-          <IconButton
-            aria-label="Đóng khung chatbot"
-            onClick={() => setIsOpen(false)}
-            size="small"
-            sx={{ color: "common.white", bgcolor: alpha(theme.palette.common.white, 0.12), "&:hover": { bgcolor: alpha(theme.palette.common.white, 0.24) } }}
-          >
-            <CloseIcon />
-          </IconButton>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Tooltip title="Xóa cuộc trò chuyện">
+              <IconButton
+                aria-label="Xóa cuộc trò chuyện"
+                onClick={() => {
+                  activeRequestRef.current?.abort();
+                  activeRequestRef.current = null;
+                  setMessages([]);
+                  setCompletedMessages([]);
+                  setErrorMessage(null);
+                  setRetryPayload(null);
+                }}
+                size="small"
+                sx={{ color: "common.white", bgcolor: alpha(theme.palette.common.white, 0.12), mr: 0.5, "&:hover": { bgcolor: alpha(theme.palette.common.white, 0.24) } }}
+              >
+                <DeleteOutlineIcon />
+              </IconButton>
+            </Tooltip>
+            <IconButton
+              aria-label="Đóng khung chatbot"
+              onClick={() => setIsOpen(false)}
+              size="small"
+              sx={{ color: "common.white", bgcolor: alpha(theme.palette.common.white, 0.12), "&:hover": { bgcolor: alpha(theme.palette.common.white, 0.24) } }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Box>
         </Box>
 
         <Box

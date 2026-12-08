@@ -111,7 +111,8 @@ public sealed class AiChatService : IAiChatService
 
         var geminiRequest = new GeminiRequest(
             new GeminiSystemInstruction(new[] { new GeminiRequestPart(SystemInstruction) }),
-            contents);
+            contents,
+            new GeminiGenerationConfig(1024));
 
         try
         {
@@ -133,12 +134,12 @@ public sealed class AiChatService : IAiChatService
             var geminiResponse = await response.Content.ReadFromJsonAsync<GeminiResponse>(
                 GeminiJsonOptions,
                 cancellationToken);
-            var reply = geminiResponse?.Candidates?
-                .SelectMany(candidate => candidate.Content?.Parts is { } parts
-                    ? parts
-                    : Enumerable.Empty<GeminiResponsePart>())
-                .Select(part => part.Text)
-                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+            var candidate = geminiResponse?.Candidates?.FirstOrDefault();
+            var reply = candidate?.Content?.Parts is { } parts
+                ? string.Join("\n", parts
+                    .Select(part => part.Text)
+                    .Where(text => !string.IsNullOrWhiteSpace(text)))
+                : null;
 
             if (string.IsNullOrWhiteSpace(reply))
             {
@@ -146,7 +147,14 @@ public sealed class AiChatService : IAiChatService
                 return CreateFallbackResponse();
             }
 
-            return new AiChatResponse(reply.Trim(), projects);
+            var finalReply = reply.Trim();
+            if (string.Equals(candidate?.FinishReason, "MAX_TOKENS", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate?.FinishReason, "SAFETY", StringComparison.OrdinalIgnoreCase))
+            {
+                finalReply = $"{finalReply}\n\nCâu trả lời có thể chưa đầy đủ.";
+            }
+
+            return new AiChatResponse(finalReply, projects);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -270,7 +278,10 @@ public sealed class AiChatService : IAiChatService
 
     private sealed record GeminiRequest(
         GeminiSystemInstruction SystemInstruction,
-        IReadOnlyList<GeminiRequestContent> Contents);
+        IReadOnlyList<GeminiRequestContent> Contents,
+        GeminiGenerationConfig GenerationConfig);
+
+    private sealed record GeminiGenerationConfig(int MaxOutputTokens);
 
     private sealed record GeminiSystemInstruction(IReadOnlyList<GeminiRequestPart> Parts);
 
@@ -294,6 +305,8 @@ public sealed class AiChatService : IAiChatService
         }
 
         public GeminiResponseContent? Content { get; init; }
+
+        public string? FinishReason { get; init; }
     }
 
     private sealed class GeminiResponseContent

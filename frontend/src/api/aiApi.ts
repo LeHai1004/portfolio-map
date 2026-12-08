@@ -40,9 +40,13 @@ export async function sendChat(
   history: AiChatHistoryItem[],
   signal?: AbortSignal,
 ): Promise<AiChatResponse> {
+  const recentHistory = history.slice(-6).map(({ role, content }) => ({
+    role,
+    content: content.slice(0, 2000),
+  }));
   const response = await api.post<AiChatResponse>(
     "/api/ai/chat",
-    { message, history } satisfies AiChatRequest,
+    { message, history: recentHistory } satisfies AiChatRequest,
     { signal },
   );
   return response.data;
