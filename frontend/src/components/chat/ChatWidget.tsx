@@ -21,7 +21,6 @@ import {
   Typography,
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
-import Chip from "@mui/material/Chip";
 import { Link as RouterLink } from "react-router-dom";
 import {
   sendChat,
@@ -31,7 +30,8 @@ import {
 import { useAuth } from "../../features/auth/authContextStore";
 
 type ChatMessage = AiChatHistoryItem & {
-  projects?: AiChatResponse["projects"];
+  recommendations?: AiChatResponse["recommendations"];
+  projects?: { id: number; title: string; type: string }[];
 };
 
 type ChatRequestPayload = {
@@ -69,13 +69,19 @@ const suggestedQuestions = [
   "Tìm dự án web về giáo dục",
 ];
 
+const studentSuggestedQuestions = [
+  "Gợi ý dự án giống dự án của tôi",
+  "Dự án của tôi có gì nổi bật?",
+  "Tìm dự án web về giáo dục",
+];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
 function isStoredProject(
   value: unknown,
-): value is AiChatResponse["projects"][number] {
+): value is NonNullable<ChatMessage["projects"]>[number] {
   if (!isRecord(value)) {
     return false;
   }
@@ -85,6 +91,19 @@ function isStoredProject(
     Number.isInteger(value.id) &&
     typeof value.title === "string" &&
     typeof value.type === "string"
+  );
+}
+
+function isStoredRecommendation(
+  value: unknown,
+): value is NonNullable<ChatMessage["recommendations"]>[number] {
+  return (
+    isRecord(value) &&
+    typeof value.projectId === "number" &&
+    Number.isInteger(value.projectId) &&
+    typeof value.title === "string" &&
+    typeof value.type === "string" &&
+    typeof value.reason === "string"
   );
 }
 
@@ -98,12 +117,15 @@ function isStoredMessage(value: unknown): value is ChatMessage {
   }
 
   if (value.role === "user") {
-    return value.projects === undefined;
+    return value.projects === undefined && value.recommendations === undefined;
   }
 
   return (
-    Array.isArray(value.projects) &&
-    value.projects.every(isStoredProject)
+    (value.projects === undefined ||
+      (Array.isArray(value.projects) && value.projects.every(isStoredProject))) &&
+    (value.recommendations === undefined ||
+      (Array.isArray(value.recommendations) &&
+        value.recommendations.every(isStoredRecommendation)))
   );
 }
 
@@ -183,10 +205,22 @@ function SmartToyIcon() {
 export default function ChatWidget() {
   const { user } = useAuth();
   const userId = user?.id == null ? null : String(user.id);
-  return <ChatWidgetConversation key={userId ?? "guest"} userId={userId} />;
+  return (
+    <ChatWidgetConversation
+      key={userId ?? "guest"}
+      userId={userId}
+      userRole={user?.role ?? null}
+    />
+  );
 }
 
-function ChatWidgetConversation({ userId }: { userId: string | null }) {
+function ChatWidgetConversation({
+  userId,
+  userRole,
+}: {
+  userId: string | null;
+  userRole: string | null;
+}) {
   const theme = useTheme();
   const [storedState] = useState(() => loadStoredChatState(userId));
   const [isOpen, setIsOpen] = useState(storedState.isOpen);
@@ -257,7 +291,7 @@ function ChatWidgetConversation({ userId }: { userId: string | null }) {
         const assistantMessage: ChatMessage = {
           role: "assistant",
           content: response.reply,
-          projects: response.projects,
+          recommendations: response.recommendations,
         };
         setMessages((currentMessages) => [
           ...currentMessages,
@@ -459,7 +493,7 @@ function ChatWidgetConversation({ userId }: { userId: string | null }) {
                 Xin chào! Hãy cho tôi biết bạn đang tìm loại dự án nào.
               </Typography></Paper></Box>
               <Stack spacing={0.9} sx={{ pl: 4, alignItems: "flex-start" }}>
-                {suggestedQuestions.map((question) => (
+                {(userRole === "Student" ? studentSuggestedQuestions : suggestedQuestions).map((question) => (
                   <Button
                     key={question}
                     variant="outlined"
@@ -510,25 +544,53 @@ function ChatWidgetConversation({ userId }: { userId: string | null }) {
                       >
                         {message.content.replace(/\*\*/g, "")}
                       </Typography>
-                      {!isUserMessage && message.projects?.length ? (
+                      {!isUserMessage && (message.recommendations?.length || message.projects?.length) ? (
                         <Stack
-                          direction="row"
-                          useFlexGap
                           spacing={0.75}
-                          sx={{ mt: 1, flexWrap: "wrap" }}
+                          sx={{ mt: 1 }}
                         >
-                          {message.projects.map((project) => (
-                            <Chip
+                          {(message.recommendations?.length
+                            ? message.recommendations.map((item) => ({
+                                id: item.projectId,
+                                title: item.title,
+                                type: item.type,
+                                reason: item.reason,
+                              }))
+                            : (message.projects ?? []).map((project) => ({
+                                id: project.id,
+                                title: project.title,
+                                type: project.type,
+                                reason: "",
+                              }))).map((project) => (
+                            <Paper
                               key={project.id}
                               component={RouterLink}
                               to={`/projects/${project.id}`}
-                              clickable
-                              size="small"
-                              color="primary"
-                              variant="outlined"
-                              icon={<SvgIcon aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6c0 4.5 6 14 6 14s6-9.5 6-14a6 6 0 0 0-6-6Zm0 8.5A2.5 2.5 0 1 1 12 5a2.5 2.5 0 0 1 0 5.5Z" /></SvgIcon>}
-                              label={`${project.title} · ${project.type}`}
-                            />
+                              sx={{
+                                display: "block",
+                                p: 1,
+                                border: 1,
+                                borderColor: "divider",
+                                borderRadius: 2,
+                                color: "text.primary",
+                                textDecoration: "none",
+                                "&:hover": { borderColor: "primary.main", bgcolor: "action.hover" },
+                              }}
+                            >
+                              <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
+                                <SvgIcon aria-hidden="true" sx={{ fontSize: 17, color: "primary.main" }}>
+                                  <path d="M12 2a6 6 0 0 0-6 6c0 4.5 6 14 6 14s6-9.5 6-14a6 6 0 0 0-6-6Zm0 8.5A2.5 2.5 0 1 1 12 5a2.5 2.5 0 0 1 0 5.5Z" />
+                                </SvgIcon>
+                                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                  {project.title} · {project.type}
+                                </Typography>
+                              </Stack>
+                              {project.reason && (
+                                <Typography variant="caption" sx={{ display: "block", mt: 0.35, color: "text.secondary" }}>
+                                  {project.reason}
+                                </Typography>
+                              )}
+                            </Paper>
                           ))}
                         </Stack>
                       ) : null}

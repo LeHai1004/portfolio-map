@@ -1,14 +1,13 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PortfolioMap.Api.Dtos.Ai;
 using PortfolioMap.Api.Dtos.Common;
 using PortfolioMap.Api.Services;
+using System.Security.Claims;
 
 namespace PortfolioMap.Api.Controllers;
 
 [ApiController]
 [Route("api/ai")]
-[Authorize]
 public sealed class AiController : ControllerBase
 {
     private const int MaxHistoryItems = 6;
@@ -28,6 +27,9 @@ public sealed class AiController : ControllerBase
         [FromBody] AiChatRequest request,
         CancellationToken cancellationToken)
     {
+        request.UserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        request.UserRole = User.FindFirstValue(ClaimTypes.Role);
+
         var errors = new Dictionary<string, string[]>();
         if (request.History is { Count: > MaxHistoryItems })
         {

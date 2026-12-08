@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace PortfolioMap.Api.Dtos.Ai;
 
@@ -9,4 +10,10 @@ public sealed class AiChatRequest
     public string Message { get; init; } = string.Empty;
 
     public IReadOnlyList<AiHistoryItem?>? History { get; init; }
+
+    [JsonIgnore]
+    public string? UserId { get; set; }
+
+    [JsonIgnore]
+    public string? UserRole { get; set; }
 }
