@@ -9,6 +9,9 @@ using Scalar.AspNetCore;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -136,6 +139,40 @@ builder.Services.AddHttpClient<IAiChatService, AiChatService>(client =>
 builder.Services.AddHttpClient<IAiSearchService, AiSearchService>(client =>
     client.Timeout = Timeout.InfiniteTimeSpan);
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        var path = context.Request.Path.Value;
+        var isAiPost = string.Equals(context.Request.Method, "POST", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(path, "/api/ai/chat", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(path, "/api/ai/search", StringComparison.OrdinalIgnoreCase));
+
+        if (!isAiPost)
+        {
+            return RateLimitPartition.GetNoLimiter("not-ai");
+        }
+
+        var ipAddress = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ipAddress, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            message = "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau.",
+            errors = new { }
+        }, cancellationToken);
+    };
+});
 
 // 2. CORS: cho phép giao diện React (cổng 5173) gọi API
 const string CorsPolicy = "FrontendDev";
@@ -200,8 +237,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
+app.UseRouting();
 app.UseCors(CorsPolicy);
 app.UseStaticFiles();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
