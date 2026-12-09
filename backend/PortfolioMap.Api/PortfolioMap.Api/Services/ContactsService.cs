@@ -127,7 +127,9 @@ public sealed class ContactsService : IContactsService
 
         message.IsRead = true;
         await _db.SaveChangesAsync(ct);
-        return ContactResult.Ok(message.Id, message.CreatedAt);
+        return ContactResult.Ok(
+            message.Id,
+            DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc));
     }
 
     private async Task<PagedResult<ContactDto>> GetPagedAsync(
@@ -173,6 +175,13 @@ public sealed class ContactsService : IContactsService
                 CreatedAt = message.CreatedAt
             })
             .ToListAsync(ct);
+
+        // SQL Server datetime2 stores no timezone metadata. EF reads these
+        // UTC values with Kind=Unspecified, so restore the UTC kind before JSON serialization.
+        foreach (var item in items)
+        {
+            item.CreatedAt = DateTime.SpecifyKind(item.CreatedAt, DateTimeKind.Utc);
+        }
 
         return new PagedResult<ContactDto>(
             items,
