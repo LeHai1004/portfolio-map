@@ -101,6 +101,53 @@ function readMapBounds(map: LeafletMap): MapBounds {
   };
 }
 
+const mapStateStorageKey = "pm-map-state";
+
+type StoredMapState = {
+  center: [number, number];
+  zoom: number;
+  selectedProjectId: number | null;
+  filters: ProjectSearchFilters;
+};
+
+const defaultSearchFilters: ProjectSearchFilters = {
+  keyword: "",
+  types: [],
+  tagIds: [],
+  universityId: null,
+};
+
+function readStoredMapState(): StoredMapState | null {
+  try {
+    const value: unknown = JSON.parse(
+      sessionStorage.getItem(mapStateStorageKey) ?? "null",
+    );
+    if (typeof value !== "object" || value === null) return null;
+    const state = value as Partial<StoredMapState>;
+    const center = state.center;
+    const filters = state.filters;
+    if (
+      !Array.isArray(center) || center.length !== 2 ||
+      !center.every((part) => typeof part === "number" && Number.isFinite(part)) ||
+      typeof state.zoom !== "number" || !Number.isFinite(state.zoom) ||
+      (state.selectedProjectId !== null &&
+        (typeof state.selectedProjectId !== "number" || !Number.isInteger(state.selectedProjectId))) ||
+      typeof filters !== "object" || filters === null ||
+      typeof filters.keyword !== "string" || !Array.isArray(filters.types) ||
+      !Array.isArray(filters.tagIds) ||
+      (filters.universityId !== null && typeof filters.universityId !== "number")
+    ) return null;
+    return {
+      center: [center[0], center[1]],
+      zoom: state.zoom,
+      selectedProjectId: state.selectedProjectId,
+      filters,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function MapInstanceBinder({
   onMapReady,
   onBoundsChange,
@@ -124,12 +171,24 @@ function LocateIcon() {
   );
 }
 
-export default function MapView() {
+export default function MapView({
+  onQuickViewOpenChange,
+}: {
+  onQuickViewOpenChange: (open: boolean) => void;
+}) {
   const theme = useTheme();
   const prefersReducedMotion = useMediaQuery(
     "(prefers-reduced-motion: reduce)",
   );
   const mapRef = useRef<LeafletMap | null>(null);
+  const [restoredState] = useState<StoredMapState | null>(readStoredMapState);
+  const selectedProjectIdRef = useRef<number | null>(
+    restoredState?.selectedProjectId ?? null,
+  );
+  const searchFiltersRef = useRef<ProjectSearchFilters>(
+    restoredState?.filters ?? defaultSearchFilters,
+  );
+  const ignoreInitialSearchBarChangeRef = useRef(restoredState !== null);
   const isMapInteractingRef = useRef(false);
   const [viewBounds, setViewBounds] = useState<MapBounds | null>(null);
   const [debouncedBounds, setDebouncedBounds] = useState<MapBounds | null>(null);
@@ -140,12 +199,9 @@ export default function MapView() {
   );
   const [locationError, setLocationError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [searchFilters, setSearchFilters] = useState<ProjectSearchFilters>({
-    keyword: "",
-    types: [],
-    tagIds: [],
-    universityId: null,
-  });
+  const [searchFilters, setSearchFilters] = useState<ProjectSearchFilters>(
+    searchFiltersRef.current,
+  );
   const hasSearchFilters =
     searchFilters.keyword.trim().length > 0 ||
     searchFilters.types.length > 0 ||
@@ -207,6 +263,22 @@ export default function MapView() {
             : undefined,
   });
   const pins = pinsQuery.data ?? [];
+  const saveMapState = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      const center = map.getCenter();
+      const state: StoredMapState = {
+        center: [center.lat, center.lng],
+        zoom: map.getZoom(),
+        selectedProjectId: selectedProjectIdRef.current,
+        filters: searchFiltersRef.current,
+      };
+      sessionStorage.setItem(mapStateStorageKey, JSON.stringify(state));
+    } catch {
+      // Keep the map usable when session storage is unavailable.
+    }
+  }, []);
   const statusDuration =
     isMapInteracting || prefersReducedMotion ? 0 : 250;
   const universitiesQuery = useQuery({
@@ -222,11 +294,37 @@ export default function MapView() {
   }, []);
   const handleBoundsChange = useCallback((bounds: MapBounds) => {
     setViewBounds(bounds);
-  }, []);
+    saveMapState();
+  }, [saveMapState]);
   const handleMapInteractionChange = useCallback((interacting: boolean) => {
     isMapInteractingRef.current = interacting;
     setIsMapInteracting(interacting);
   }, []);
+  const handleSearchFiltersChange = useCallback((filters: ProjectSearchFilters) => {
+    if (ignoreInitialSearchBarChangeRef.current) {
+      ignoreInitialSearchBarChangeRef.current = false;
+      return;
+    }
+    searchFiltersRef.current = filters;
+    setSearchFilters(filters);
+    saveMapState();
+  }, [saveMapState]);
+  const closeQuickView = useCallback(() => {
+    selectedProjectIdRef.current = null;
+    setSelectedPin(null);
+    saveMapState();
+  }, [saveMapState]);
+
+  useEffect(() => {
+    onQuickViewOpenChange(selectedPin !== null);
+  }, [onQuickViewOpenChange, selectedPin]);
+
+  useEffect(() => {
+    const selectedProjectId = selectedProjectIdRef.current;
+    if (selectedProjectId === null || selectedPin !== null) return;
+    const pin = pins.find((item) => item.id === selectedProjectId);
+    if (pin) setSelectedPin(pin);
+  }, [pins, selectedPin]);
   const handleFlyToProject = useCallback((project: ProjectSummaryDto) => {
     const map = mapRef.current;
     if (!map) return;
@@ -283,13 +381,13 @@ export default function MapView() {
       <ProjectSearchBar
         tags={tagsQuery.data ?? []}
         universities={universitiesQuery.data ?? []}
-        onChange={setSearchFilters}
+        onChange={handleSearchFiltersChange}
         onFlyToProject={handleFlyToProject}
         disableAnimation={isMapInteracting}
       />
       <MapContainer
-        center={[16.0544, 108.2022]}
-        zoom={12}
+        center={restoredState?.center ?? [16.0544, 108.2022]}
+        zoom={restoredState?.zoom ?? 12}
         style={{ height: "100%", width: "100%" }}
       >
         <MapInstanceBinder
@@ -326,7 +424,11 @@ export default function MapView() {
               position={[pin.lat, pin.lng]}
               icon={pinIcon}
               eventHandlers={{
-                click: () => setSelectedPin(pin),
+                click: () => {
+                  selectedProjectIdRef.current = pin.id;
+                  setSelectedPin(pin);
+                  saveMapState();
+                },
               }}
             />
           ))}
@@ -469,7 +571,7 @@ export default function MapView() {
       )}
       <ProjectQuickViewPanel
         pin={selectedPin}
-        onClose={() => setSelectedPin(null)}
+        onClose={closeQuickView}
         disableTransition={isMapInteracting}
       />
     </Box>
