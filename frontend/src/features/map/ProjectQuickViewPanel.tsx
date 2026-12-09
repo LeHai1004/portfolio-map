@@ -147,14 +147,14 @@ export default function ProjectQuickViewPanel({
                   {project.thumbnailUrl ? (
                     <Box component="img" src={project.thumbnailUrl} alt={`Ảnh dự án ${project.title}`} sx={{ gridArea: "1 / 1", width: "100%", height: "100%", objectFit: "cover" }} />
                   ) : (
-                    <Stack sx={{ gridArea: "1 / 1" }} alignItems="center" spacing={1} color="primary.main">
+                    <Stack sx={{ gridArea: "1 / 1", alignItems: "center", color: "primary.main" }} spacing={1}>
                       <ProjectTypeIcon type={project.type} />
                       <Typography variant="body2">Chưa có ảnh dự án</Typography>
                     </Stack>
                   )}
                 </Box>
 
-                <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.75}>
+                <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 0.75 }}>
                   <Chip size="small" icon={<ProjectTypeIcon type={project.type} />} label={project.type} color="primary" />
                   {project.tags.map((tag) => <Chip key={tag.id} size="small" label={tag.name} variant="outlined" />)}
                 </Stack>
@@ -172,11 +172,11 @@ export default function ProjectQuickViewPanel({
                   </Typography>
                 </Box>
 
-                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
                   <Avatar src={project.owner.avatarUrl ?? undefined} alt={project.owner.fullName} sx={{ bgcolor: "primary.main" }}>
                     {project.owner.fullName.slice(0, 1)}
                   </Avatar>
-                  <Stack spacing={0.25} alignItems="flex-start" sx={{ minWidth: 0 }}>
+                  <Stack spacing={0.25} sx={{ alignItems: "flex-start", minWidth: 0 }}>
                     <Link component={RouterLink} to={`/users/${project.owner.id}`} onClick={onClose} underline="hover" color="text.primary" sx={{ display: "block", fontWeight: 600 }}>
                       {project.owner.fullName}
                     </Link>
